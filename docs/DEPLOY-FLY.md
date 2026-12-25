@@ -6,7 +6,7 @@ Gives you a password-protected address that works on your phone. Expect about US
 
 Fly.io has retired its Sydney location and lists Singapore as the replacement.
 
-Not yet deployed on Fly.io. The container itself is tested on GitHub with every push.
+Deployed this way on 26 December 2026: BOM and every other live source was reachable from Singapore. The container itself is tested on GitHub with every push.
 
 ## Once
 

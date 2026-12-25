@@ -1,6 +1,6 @@
 # Status
 
-Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working locally on live data. Not deployed, and not cleared for public release.**
+Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on live data, locally and as a private copy on Fly.io. Not cleared for public release.**
 
 ## Release gate
 
@@ -11,7 +11,7 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working lo
 | 3 | Tide events | Met on this machine, to June 2027. Every new install must import the PDF |
 | 4 | Official warnings | Met. Unknown status is shown as unknown |
 | 5 | Interface validation | Mostly met. See "Not tested" |
-| 6 | Deployment instructions and attribution | Written. The container is built and tested on GitHub; no host tried yet |
+| 6 | Deployment instructions and attribution | Written. The container is built and tested on GitHub; a private copy runs on Fly.io in Singapore |
 | 7 | Gaps listed | This file and SOURCES.md |
 | | Permission to publish BOM and tide data | **Open. Blocks a public launch** |
 
@@ -29,7 +29,7 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working lo
 
 - Real phones, Safari, Firefox, tablet width, screen readers and a throttled network.
 - Sunlight mode in actual sunlight.
-- Any hosted environment, including whether BOM's FTP is reachable from it.
+- Long-term running on Fly.io. On 26 December 2026 all sources were reachable from Singapore.
 - A severe thunderstorm warning: none was current. Its feed format is assumed to match other BOM warnings, and text-only ones that mention Sydney are shown as "Check area".
 
 ## Builds up over time
@@ -50,5 +50,5 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working lo
 ## Next
 
 1. Ask BOM about Registered User access, and Transport for NSW about the tide tables.
-2. Put a private copy on Fly.io ([steps](DEPLOY-FLY.md)). Keep it behind a password until permission arrives.
+2. Keep the Fly.io copy ([steps](DEPLOY-FLY.md)) behind a password until permission arrives.
 3. Test on phones on the water.
