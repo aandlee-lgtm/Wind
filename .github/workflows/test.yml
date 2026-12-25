@@ -35,7 +35,7 @@ jobs:
       - name: Runs privately on root-owned storage with 256 MB
         run: |
           mkdir vol && sudo chown root:root vol && sudo chmod 755 vol
-          docker run -d --name h --network none --memory 256m -v "$PWD/vol:/data" -e HRW_PASSWORD=ci-only harbour
+          docker run -d --name harbour --network none --memory 256m -v "$PWD/vol:/data" -e HRW_PASSWORD=ci-only harbour
           cat > probe.py <<'P'
           import base64, urllib.error, urllib.request
           def code(path, pw=None):
@@ -47,7 +47,7 @@ jobs:
           print(got)
           assert got == [200, 401, 401, 401, 200]
           P
-          for i in $(seq 15); do docker exec h python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8787/healthz')" 2>/dev/null && break; sleep 1; done
-          docker exec -i h python - < probe.py || { docker logs h; exit 1; }
-          uid=$(docker exec h python -c "import os;print(os.stat('/proc/1').st_uid)"); echo "app uid $uid"; test "$uid" != 0
+          for i in $(seq 15); do docker exec harbour python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8787/healthz')" 2>/dev/null && break; sleep 1; done
+          docker exec -i harbour python - < probe.py || { docker logs harbour; exit 1; }
+          uid=$(docker exec harbour python -c "import os;print(os.stat('/proc/1').st_uid)"); echo "app uid $uid"; test "$uid" != 0
           test -s vol/hrw.sqlite3
