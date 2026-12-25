@@ -1,0 +1,1 @@
+{"version":"0.0.1","configurations":[{"name":"harbour","runtimeExecutable":"python3","runtimeArgs":["-m","hrw"],"port":8787}]}

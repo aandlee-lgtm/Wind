@@ -1,0 +1,238 @@
+"""Pure calculations. Times are UTC epoch seconds; directions are degrees true, FROM."""
+import math
+from datetime import datetime, timedelta, timezone
+from statistics import median
+
+from .config import SYDNEY
+
+KMH_PER_KT = 1.852
+MS_PER_KT = 1852 / 3600
+POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+LIGHT_KT = 5  # below this, direction is reported but shift claims are withheld
+
+
+def delta(a, b):
+    """Shortest signed turn a -> b in [-180, 180). Positive = clockwise = veering."""
+    return (b - a + 180) % 360 - 180
+
+
+def point(deg):
+    return None if deg is None else POINTS[int((deg % 360) / 22.5 + 0.5) % 16]
+
+
+def vector_mean(dirs, weights=None):
+    """Mean direction, or None when empty or when the vectors cancel out."""
+    pairs = [(d, 1 if weights is None else w) for d, w in zip(dirs, weights or dirs) if d is not None and w is not None]
+    total = sum(w for _, w in pairs)
+    if not pairs or total <= 0:
+        return None
+    x = sum(w * math.cos(math.radians(d)) for d, w in pairs) / total
+    y = sum(w * math.sin(math.radians(d)) for d, w in pairs) / total
+    if math.hypot(x, y) < 0.05:
+        return None
+    return math.degrees(math.atan2(y, x)) % 360
+
+
+def dir_range(dirs):
+    """Arc covering all directions as (from, to, width), clockwise, or None."""
+    ds = sorted({d % 360 for d in dirs if d is not None})
+    if not ds:
+        return None
+    if len(ds) == 1:
+        return ds[0], ds[0], 0
+    gaps = [((ds[(i + 1) % len(ds)] - d) % 360, i) for i, d in enumerate(ds)]
+    gap, i = max(gaps)
+    return ds[(i + 1) % len(ds)], ds[i], 360 - gap
+
+
+def nearest(samples, t, tol):
+    best = min(samples, key=lambda s: abs(s["t"] - t), default=None)
+    return best if best and abs(best["t"] - t) <= tol else None
+
+
+TOLERANCE = {10: 300, 30: 600, 60: 900}
+
+
+def change(samples, minutes):
+    """Compare the latest sample with one near `minutes` earlier. Never bridges a gap."""
+    ss = sorted((s for s in samples if s.get("wind") is not None), key=lambda s: s["t"])
+    out = dict(minutes=minutes, ok=False)
+    if not ss:
+        return dict(out, reason="no samples")
+    last = ss[-1]
+    then = nearest(ss[:-1], last["t"] - minutes * 60, TOLERANCE[minutes])
+    if not then:
+        return dict(out, reason="no sample near %d min earlier" % minutes)
+    window = [s for s in ss if then["t"] <= s["t"] <= last["t"]]
+    out.update(ok=True, elapsed_min=round((last["t"] - then["t"]) / 60), n=len(window),
+               wind=last["wind"] - then["wind"],
+               gust=None if last.get("gust") is None or then.get("gust") is None else last["gust"] - then["gust"],
+               shift=None, turn=None, range=None)
+    if last.get("dir") is not None and then.get("dir") is not None:
+        if min(last["wind"], then["wind"]) >= LIGHT_KT:
+            d = round(delta(then["dir"], last["dir"]))
+            out["shift"] = d
+            out["turn"] = "steady" if abs(d) < 10 else ("veering" if d > 0 else "backing")
+        r = dir_range([s.get("dir") for s in window])
+        out["range"] = round(r[2]) if r else None
+    out["speed_trend"] = "steady" if abs(out["wind"]) < 2 else ("building" if out["wind"] > 0 else "easing")
+    return out
+
+
+def to_utc(date_s, time_s):
+    """Sydney wall time -> UTC epoch. Rejects times skipped when daylight saving starts."""
+    local = datetime.strptime(date_s + " " + time_s, "%Y-%m-%d %H:%M").replace(tzinfo=SYDNEY)
+    utc = local.astimezone(timezone.utc)
+    if utc.astimezone(SYDNEY).replace(tzinfo=None) != local.replace(tzinfo=None):
+        raise ValueError("%s %s does not exist in Sydney (daylight saving starts)" % (date_s, time_s))
+    return int(utc.timestamp())
+
+
+def local(t):
+    return datetime.fromtimestamp(t, SYDNEY)
+
+
+def session(rows, start, end):
+    """Summarise one model over [start, end]. rows are hourly dicts sorted by t."""
+    inside = [r for r in rows if start <= r["t"] <= end and r.get("wind") is not None]
+    # A model gust covers the hour before its timestamp, so take every hour that overlaps the window.
+    gusty = [r["gust"] for r in rows if start < r["t"] < end + 3600 and r.get("gust") is not None]
+    if not inside:
+        return None
+    winds = [r["wind"] for r in inside]
+    dirs = [r for r in inside if r.get("dir") is not None]
+    out = dict(n=len(inside), wind_min=min(winds), wind_max=max(winds), gust_max=max(gusty) if gusty else None,
+               dir_mean=vector_mean([r["dir"] for r in dirs], [r["wind"] for r in dirs]) if dirs else None,
+               dir_from=None, dir_to=None, dir_width=None, net_shift=None, max_step=None, max_step_t=None)
+    if dirs:
+        out["dir_from"], out["dir_to"], out["dir_width"] = dir_range([r["dir"] for r in dirs])
+    if len(dirs) > 1:
+        out["net_shift"] = delta(dirs[0]["dir"], dirs[-1]["dir"])
+        steps = [(delta(a["dir"], b["dir"]), b["t"]) for a, b in zip(dirs, dirs[1:]) if b["t"] - a["t"] == 3600]
+        if steps:
+            out["max_step"], out["max_step_t"] = max(steps, key=lambda s: abs(s[0]))
+    pops = [r["pop"] for r in rows if start < r["t"] < end + 3600 and r.get("pop") is not None]
+    out["pop_max"] = max(pops) if pops else None
+    ps = [r["pres"] for r in inside if r.get("pres") is not None]
+    out["pres_change"] = round(ps[-1] - ps[0], 1) if len(ps) > 1 else None
+    return out
+
+
+def agreement(by_model, start, end):
+    """Spread between models at identical valid times. Reports a real count, never a confidence score."""
+    times = {}
+    for model, rows in by_model.items():
+        for r in rows:
+            if start <= r["t"] <= end and r.get("wind") is not None:
+                times.setdefault(r["t"], []).append(r)
+    full = {t: rs for t, rs in times.items() if len(rs) > 1}
+    if not full:
+        return None
+    spread_t = max(full, key=lambda t: max(r["wind"] for r in full[t]) - min(r["wind"] for r in full[t]))
+    arcs = [(dir_range([r.get("dir") for r in rs]) or (0, 0, 0))[2] for rs in full.values()]
+    ws = [r["wind"] for r in full[spread_t]]
+    return dict(models=min(len(rs) for rs in full.values()), hours=len(full), speed_spread=max(ws) - min(ws),
+                speed_t=spread_t, dir_spread=max(arcs))
+
+
+def day_bins(samples, day_start, h0, h1, step=1800):
+    """Share of half-hour bins between local hours h0 and h1 holding at least one sample."""
+    a, b = day_start + h0 * 3600, day_start + h1 * 3600
+    got = {int((s["t"] - a) // step) for s in samples if a <= s["t"] < b and s.get("wind") is not None}
+    return len(got) / max(1, (b - a) / step)
+
+
+def in_sector(d, lo, hi):
+    return d is not None and (d - lo) % 360 <= (hi - lo) % 360
+
+
+def onset(samples, day_start, now, lo=20, hi=80, min_kt=8, persist_min=60, coverage=0.7, h0=8, h1=20):
+    """First observed, sustained transition into the chosen sector on one local day."""
+    a, b = day_start + h0 * 3600, day_start + h1 * 3600
+    ss = sorted((s for s in samples if a <= s["t"] < b and s.get("wind") is not None), key=lambda s: s["t"])
+    cov = day_bins(ss, day_start, h0, h1)
+    out = dict(coverage=round(cov, 2), onset=None)
+    hit = lambda s: s["wind"] >= min_kt and in_sector(s.get("dir"), lo, hi)
+    if now < b:
+        out["status"] = "in progress"
+    elif cov < coverage:
+        out["status"] = "insufficient data"
+    else:
+        out["status"] = "no onset"
+    if out["status"] == "insufficient data":
+        return out
+    for i, s in enumerate(ss):
+        if not hit(s):
+            continue
+        run = [s]
+        for nxt in ss[i + 1:]:
+            if nxt["t"] - run[-1]["t"] > 2700 or not hit(nxt):
+                break
+            run.append(nxt)
+            if nxt["t"] - s["t"] >= persist_min * 60:
+                if i == 0:
+                    out["status"] = "already in sector"
+                else:
+                    out["onset"] = s["t"]
+                    if out["status"] != "in progress":
+                        out["status"] = "onset"
+                return out
+    return out
+
+
+def onset_summary(days):
+    """Median and range, only when at least five adequately sampled days showed an onset."""
+    done = [d for d in days if d["status"] in ("onset", "no onset", "already in sector")]
+    mins = [local(d["onset"]).hour * 60 + local(d["onset"]).minute for d in days if d["status"] == "onset"]
+    out = dict(adequate=len(done), total=len(days), onsets=len(mins), median=None, range=None)
+    if len(mins) >= 5:
+        out.update(median=median(mins), range=[min(mins), max(mins)])
+    return out
+
+
+def verify(pairs):
+    """pairs: dicts with fw/ow (speed), fg/og (gust), fd/od (direction)."""
+    def mae(xs):
+        return dict(n=len(xs), mae=round(sum(xs) / len(xs), 1)) if xs else dict(n=0, mae=None)
+    ok = lambda p, *k: all(p.get(x) is not None for x in k)
+    return dict(wind=mae([abs(p["fw"] - p["ow"]) for p in pairs if ok(p, "fw", "ow")]),
+                gust=mae([abs(p["fg"] - p["og"]) for p in pairs if ok(p, "fg", "og")]),
+                dir=mae([abs(delta(p["fd"], p["od"])) for p in pairs if ok(p, "fd", "od", "ow") and p["ow"] >= LIGHT_KT]))
+
+
+def tide_state(events, now):
+    """Bracket now between official extrema. Phase is only claimed when both sides are known."""
+    prev = next((e for e in reversed(events) if e["t"] <= now), None)
+    nxt = [e for e in events if e["t"] > now]
+    phase = None
+    if prev and nxt and nxt[0]["t"] - prev["t"] < 10 * 3600 and prev["type"] != nxt[0]["type"]:
+        phase = "rising" if nxt[0]["type"] == "high" else "falling"
+    return dict(prev=prev, next_high=next((e for e in nxt if e["type"] == "high"), None),
+                next_low=next((e for e in nxt if e["type"] == "low"), None), phase=phase)
+
+
+def classify_tides(raw):
+    """[(t, h)] -> events with type, rejecting any sequence that does not alternate."""
+    out = []
+    for i, (t, h) in enumerate(raw):
+        around = [raw[j][1] for j in (i - 1, i + 1) if 0 <= j < len(raw)]
+        if all(h > x for x in around):
+            kind = "high"
+        elif all(h < x for x in around):
+            kind = "low"
+        else:
+            raise ValueError("not an extremum at %s" % local(t))
+        if out and (out[-1]["type"] == kind or not 3 * 3600 < t - out[-1]["t"] < 10 * 3600):
+            raise ValueError("implausible tide sequence at %s" % local(t))
+        out.append(dict(t=t, h=h, type=kind))
+    return out
+
+
+def day_start(t):
+    d = local(t)
+    return int(d.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+
+
+def next_day(t0):
+    d = local(t0) + timedelta(days=1)
+    return int(d.replace(hour=0, minute=0).timestamp())

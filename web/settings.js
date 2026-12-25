@@ -1,0 +1,29 @@
+import {S, D, save, $, $$, esc, when, ago} from './core.js';
+
+const opt = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${String(v) === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
+export function open(changed) {
+  const d = $('#dlg');
+  const draw = () => {
+    d.innerHTML = `<form method="dialog"><h1>Settings</h1><button class="quiet" aria-label="Close settings">Close</button></form>
+    <form id="sf" class="lims"><label>Profile<select name="profile">${opt({dinghy: 'Dinghy or 420', keelboat: 'Harbour keelboat', offshore: 'Coastal or offshore', coach: 'Coach or race officer'}, S.profile)}</select></label>
+      <label>Units<select name="unit">${opt({kn: 'Knots', kmh: 'km/h', ms: 'm/s'}, S.unit)}</select></label><label>Display<select name="theme">${opt({auto: 'Match device', light: 'Light', dark: 'Dark', sun: 'Sunlight, high contrast'}, S.theme)}</select></label>
+      <label>Main model<select name="model">${opt(D.state.models, S.model)}</select></label><label>Check for readings<select name="poll">${opt({60: 'Every minute', 300: 'Every 5 minutes', 0: 'Only when I refresh'}, S.poll)}</select></label></form>
+    <fieldset><legend>Stations shown</legend>${D.state.stations.map(s => `<label class="ck"><input type="checkbox" value="${s.id}" ${S.hidden.includes(s.id) ? '' : 'checked'}>${esc(s.name)}</label>`).join('')}</fieldset>
+    <h2>Source status</h2><div class="scroll"><table><thead><tr><th>Source</th><th>State</th><th>Last good fetch</th></tr></thead><tbody>${D.state.sources.map(s => `<tr><th><a href="${esc(s.url)}" rel="noopener">${esc(s.name)}</a></th><td><b class="state ${s.state}">${{ok: 'OK', stale: 'Stale', unavailable: 'Unavailable', waiting: 'Waiting'}[s.state]}</b></td><td>${s.last_success ? `${when(s.last_success)}, ${ago(s.last_success)}` : '–'}${s.error ? `<br><small>${esc(s.error)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>
+    <h2>Official pages</h2><p class="links">${D.state.links.map(([n, u]) => `<a href="${esc(u)}" rel="noopener">${esc(n)}</a>`).join('')}</p>
+    <h2>Reading the numbers</h2><dl class="help"><dt>Mean and gust</dt><dd>Station wind is BOM's 10-minute mean with the peak gust in that period. BOM does not publish lulls here, so none are shown.</dd>
+      <dt>Direction</dt><dd>Where the wind comes from, in degrees true. Veering is clockwise, backing is anticlockwise. Shifts are withheld below 5 kt.</dd>
+      <dt>Stale</dt><dd>A station reading older than 30 minutes. Trends stop until it recovers.</dd>
+      <dt>Models</dt><dd>Four national-centre models by way of Open-Meteo. Their grid cells are 9–25 km wide, so they miss harbour funnelling and shadows. BOM's written forecast is a person's judgement and often differs.</dd>
+      <dt>North Head</dt><dd>The station stands 90 m above the sea, so it often reads differently from the water.</dd>
+      <dt>Tide</dt><dd>Predicted heights at Fort Denison above gauge zero. Real levels vary with weather. This is not tidal current.</dd>
+      <dt>Not shown</dt><dd>Club station wind, measured tide level, tidal current, lightning and radar images: no authorised feed is connected.</dd></dl>
+    <h2>Credits</h2><p class="dim">Observations, warnings and written forecasts: © Commonwealth of Australia, Bureau of Meteorology. Model data: <a href="https://open-meteo.com/" rel="noopener">Open-Meteo.com</a>, CC BY 4.0, from ECMWF, NOAA, DWD and UK Met Office. Tides: Transport for NSW and the Bureau of Meteorology. Map: © OpenStreetMap contributors. Independent of both clubs.</p>
+    <p><b>Planning aid only.</b> It does not replace official warnings, marine notices, race instructions or your own judgement.</p>`;
+    $('#sf').onchange = e => { const k = e.target.name; save({[k]: k === 'poll' ? +e.target.value : e.target.value}); document.documentElement.dataset.theme = S.theme; changed(); };
+    $$('.ck input', d).forEach(c => c.onchange = () => { const off = $$('.ck input', d).filter(x => !x.checked).map(x => x.value); if (off.length === D.state.stations.length) { c.checked = true; return; } save({hidden: off, principal: off.includes(S.principal) ? null : S.principal}); changed(); });
+  };
+  draw();
+  d.showModal();
+  d.onclick = e => { if (e.target === d) d.close(); };
+}
