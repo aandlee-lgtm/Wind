@@ -15,3 +15,39 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -t .
+  container:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: fly.toml parses and matches the container
+        run: |
+          python3 -c "
+          import tomllib
+          c = tomllib.load(open('fly.toml', 'rb'))
+          assert c['http_service']['internal_port'] == 8787 and c['mounts']['destination'] == '/data'
+          assert 'env' not in c"
+      - run: docker build -t harbour .
+      - name: Refuses to start without a password
+        run: |
+          if timeout 20 docker run --rm harbour > out.txt 2>&1; then echo "started without a password"; exit 1; fi
+          grep "Refusing to serve publicly" out.txt
+      # No network, so tests never contact the weather providers.
+      - name: Runs privately on root-owned storage with 256 MB
+        run: |
+          mkdir vol && sudo chown root:root vol && sudo chmod 755 vol
+          docker run -d --name h --network none --memory 256m -v "$PWD/vol:/data" -e HRW_PASSWORD=ci-only harbour
+          cat > probe.py <<'P'
+          import base64, urllib.error, urllib.request
+          def code(path, pw=None):
+              r = urllib.request.Request("http://127.0.0.1:8787" + path)
+              if pw: r.add_header("Authorization", "Basic " + base64.b64encode(b"x:" + pw).decode())
+              try: return urllib.request.urlopen(r, timeout=3).status
+              except urllib.error.HTTPError as e: return e.code
+          got = [code("/healthz"), code("/"), code("/api/state"), code("/api/state", b"wrong"), code("/api/state", b"ci-only")]
+          print(got)
+          assert got == [200, 401, 401, 401, 200]
+          P
+          for i in $(seq 15); do docker exec h python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8787/healthz')" 2>/dev/null && break; sleep 1; done
+          docker exec -i h python - < probe.py || { docker logs h; exit 1; }
+          uid=$(docker exec h python -c "import os;print(os.stat('/proc/1').st_uid)"); echo "app uid $uid"; test "$uid" != 0
+          test -s vol/hrw.sqlite3

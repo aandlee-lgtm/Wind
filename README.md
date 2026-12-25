@@ -58,7 +58,7 @@ The first uses synthetic data only. The second checks every real source from the
 
 ## Deploy
 
-Any host that runs one small container with a persistent disk will do.
+For a private copy on Fly.io, follow [docs/DEPLOY-FLY.md](docs/DEPLOY-FLY.md). Any other host that runs one small container with a persistent disk will also do:
 
 ```bash
 docker build -t harbour .
