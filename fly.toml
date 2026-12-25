@@ -1,6 +1,6 @@
 # Fly.io setup for a private copy. Steps: docs/DEPLOY-FLY.md
 app = "CHANGE-ME"          # your own app name, unique across Fly.io
-primary_region = "syd"
+primary_region = "sin"   # Singapore: Fly.io has retired Sydney
 
 [build]
   dockerfile = "Dockerfile"
