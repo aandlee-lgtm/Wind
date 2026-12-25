@@ -6,9 +6,9 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 
 | # | Requirement | Result |
 |---|---|---|
-| 1 | Live observations | Met. Fort Denison, Wedding Cake West, North Head, Kurnell and Observatory Hill |
+| 1 | Live observations | Met. Five Sydney stations, and up to five near each other club |
 | 2 | Forecast for area and window | Met. Four models plus BOM's written forecasts |
-| 3 | Tide events | Met on this machine, to June 2027. Every new install must import the PDF |
+| 3 | Tide events | Sydney: official, to June 2027; every new install must import the PDF. Elsewhere: ocean model, marked approximate |
 | 4 | Official warnings | Met. Unknown status is shown as unknown |
 | 5 | Interface validation | Mostly met. See "Not tested" |
 | 6 | Deployment instructions and attribution | Written. The container is built and tested on GitHub; a private copy runs on Fly.io in Singapore |
@@ -17,8 +17,8 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 
 ## Test results
 
-- Automated: 58 of 58 pass (26 calculation, 14 adapter, 18 service and HTTP).
-- `tools.verify_live`: 7 of 7 sources pass.
+- Automated: 70 of 70 pass (28 calculation, 17 adapter, 25 service and HTTP).
+- `tools.verify_live`: 7 of 7 pass for Sydney, Seacliff, Royal Brighton, Royal Perth, Royal Queensland, Hobart, Darwin and Canberra. The other clubs were checked for complete settings, not on live data.
 - Independent check: at 08:10 the Port Authority page read 6.7 kt gusting 10.0 from 261° at Fort Denison, and 8.7 kt gusting 11.0 from 244° at Wedding Cake West. BOM's feed gave 7, 10 and 261°, and 9, 11 and 243°.
 - Tide import: 1,411 events over 365 days with no missing day, and highs and lows alternating throughout, including both daylight-saving changes. Values were not compared with a second publication.
 - Browser, 390 and 1440 px: no page overflow or console errors in any view; visible buttons and menus at least 43 px high. Club, area, date, duration and limits change the results. Keyboard chart reading, data table, dark mode, custom-pin forecast and rejection of bad input work.
@@ -30,7 +30,7 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 - Real phones, Safari, Firefox, tablet width, screen readers and a throttled network.
 - Sunlight mode in actual sunlight.
 - Long-term running on Fly.io. On 26 December 2026 all sources were reachable from Singapore.
-- A severe thunderstorm warning: none was current. Its feed format is assumed to match other BOM warnings, and text-only ones that mention Sydney are shown as "Check area".
+- A severe thunderstorm warning: none was current. Its feed format is assumed to match other BOM warnings, and text-only ones that name the club's waters or district are shown as "Check area".
 
 ## Builds up over time
 
@@ -42,6 +42,9 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 
 ## Known limits
 
+- Outside Sydney the nearest station can be far from the course, and tide times from the ocean model have not been compared with official tables.
+- Club positions come from OpenStreetMap. A few names there are old, duplicated or misspelt, and small clubs may be missing.
+- A club opened for the first time takes a few seconds to fill. Its history starts from the last 72 hours.
 - BOM's station means and gusts are whole knots every 10 minutes. Backfilled history is mostly half-hourly, so 10-minute trends need live collection. No lulls are published.
 - Model cells are 9 to 25 km wide. Several harbour areas share one, and models often miss the sea breeze. On test day the models gave 4 to 10 kt for the afternoon while BOM's forecaster wrote 15 to 20 kt.
 - Not connected: club stations, measured tide, current, lightning, map radar, notices as data. See SOURCES.md.

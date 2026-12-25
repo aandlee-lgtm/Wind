@@ -9,21 +9,23 @@ from datetime import datetime, timezone
 from .. import config
 
 MAX_BYTES = 40_000_000
-RELEVANT = {"NSW_MW009": "Harbour", "NSW_MW004": "Coastal", "NSW_PW005": "Metropolitan", "NSW_FA001": "Statewide"}
 IGNORED_HAZARDS = {"SHW"}  # sheep graziers
 LIMITS = dict(wind=(0, 150), gust=(0, 200), dir=(0, 360), temp=(-15, 55), feels=(-30, 65), pres=(900, 1060),
               rain=(0, 1000), hum=(0, 100), vis=(0, 200))
 
 
-def fetch(names, pattern=None):
-    """Download approved product files in one FTP session. pattern filters the directory listing."""
+def fetch(names, pattern=None, expect=None):
+    """Download approved product files in one FTP session. pattern filters the directory listing, which must hold `expect`."""
     out = {}
     with ftplib.FTP(config.BOM_FTP_HOST, timeout=30) as ftp:
         ftp.login()
         ftp.cwd(config.BOM_FTP_DIR)
         names = list(names)
         if pattern:
-            names += [n for n in ftp.nlst() if pattern(n)]
+            listing = ftp.nlst()
+            if expect and expect not in listing:  # a short listing must not read as "no warnings"
+                raise ValueError("incomplete BOM listing")
+            names += [n for n in listing if pattern(n)]
         for name in names:
             buf = io.BytesIO()
 
@@ -69,12 +71,12 @@ JSON_MAP = dict(wind="wind_spd_kt", gust="gust_kt", dir="wind_dir_deg", temp="ai
                 pres="press_msl", rain="rain_trace", hum="rel_hum", vis="vis_km")
 
 
-def parse_obs(xml, now):
+def parse_obs(xml, now, wanted):
     root = ET.fromstring(xml)
     rows = []
     for st in root.iter("station"):
         sid = st.get("wmo-id")
-        if sid not in config.STATIONS:
+        if sid not in wanted:
             continue
         for p in st.iter("period"):
             vals = {}
@@ -89,12 +91,12 @@ def parse_obs(xml, now):
     return rows, iso(root.findtext("amoc/issue-time-utc"))
 
 
-def parse_history(blob, now):
+def parse_history(blob, now, wanted):
     rows = []
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
         for m in tar:
             sid = m.name.split(".")[-2] if m.name.endswith(".json") else None
-            if sid not in config.STATIONS or not m.isfile():
+            if sid not in wanted or not m.isfile():
                 continue
             for d in json.load(tar.extractfile(m))["observations"]["data"]:
                 t = int(datetime.strptime(d["aifstime_utc"], "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc).timestamp())
@@ -111,12 +113,12 @@ def _text(el, kind):
     return " ".join("".join(t.itertext()).split()) if t is not None else None
 
 
-def is_warning_file(name):
-    return name.startswith("IDN2") and name.endswith(".xml") and name.count(".") == 1
+def is_warning_file(name, state="N"):
+    return name.startswith("ID%s2" % state) and name.endswith(".xml") and name.count(".") == 1
 
 
 def parse_warning(name, xml):
-    """Return hazards in one product that cover Sydney waters, the city, or the whole state."""
+    """Every live hazard in one state product, with the areas it names. relevant() picks those for one club."""
     root = ET.fromstring(xml)
     amoc = root.find("amoc")
     issued, expiry = iso(amoc.findtext("issue-time-utc")), iso(amoc.findtext("expiry-time"))
@@ -130,22 +132,35 @@ def parse_warning(name, xml):
     for h in hazards:
         if h.get("type") in IGNORED_HAZARDS or h.get("phase") == "CAN":
             continue
-        areas = [a for a in h.iter("area") if a.get("phase") != "CAN" and a.get("aac") in RELEVANT]
+        areas = [a for a in h.iter("area") if a.get("phase") != "CAN" and a.get("aac")]
         if not areas:
             continue
         period = h if h.get("start-time-utc") else parents.get(h)
         base = _text(h, "warning_phenomena") or title
-        out.append(dict(product=name[:-4], title=base, summary=headline or title, scopes=sorted({RELEVANT[a.get("aac")] for a in areas}),
-                        areas=[a.get("description") for a in areas], severity=h.get("severity"), issued=issued,
+        out.append(dict(product=name[:-4], title=base, summary=headline or title, codes=[a.get("aac") for a in areas],
+                        areas=[a.get("description") or "" for a in areas], severity=h.get("severity"), issued=issued,
                         start=iso(period.get("start-time-utc")) if period is not None else None,
                         end=iso(period.get("end-time-utc")) if period is not None else None, expiry=expiry,
-                        issuer="Bureau of Meteorology", url="https://www.bom.gov.au/nsw/warnings/"))
+                        issuer="Bureau of Meteorology"))
     if not hazards and amoc.findtext("phase") != "CAN":
         body = " ".join("".join(root.itertext()).split())
-        if any(w in body for w in ("Sydney", "Metropolitan")):
-            out.append(dict(product=name[:-4], title=title, summary=headline or "Mentions Sydney. Read the official text for the area affected.",
-                            scopes=["Check area"], areas=[], severity=None, issued=issued, start=None, end=None, expiry=expiry,
-                            issuer="Bureau of Meteorology", url="https://www.bom.gov.au/nsw/warnings/"))
+        out.append(dict(product=name[:-4], title=title, summary=headline or "Read the official text for the area affected.",
+                        codes=[], areas=[], body=body[:20000], severity=None, issued=issued, start=None, end=None, expiry=expiry, issuer="Bureau of Meteorology"))
+    return out
+
+
+def relevant(warnings, venue):
+    """Warnings that cover this club's waters, district or state. Uncoded text naming the area is kept and marked."""
+    out = []
+    for w in warnings:
+        hits = [(venue["relevant"][c], a) for c, a in zip(w["codes"], w["areas"]) if c in venue["relevant"]]
+        if not hits:
+            named = [a for a in w["areas"] if any(x in a for x in venue["words"])]
+            if not named and not any(x in w.get("body", "") for x in venue["words"]):
+                continue
+            hits = [("Check area", a) for a in named] or [("Check area", None)]
+        kept = {k: v for k, v in w.items() if k not in ("body", "codes")}
+        out.append(dict(kept, scopes=sorted({s for s, _ in hits}), areas=[a for _, a in hits if a], url=venue["warn_url"]))
     return out
 
 
@@ -156,7 +171,7 @@ def active(warnings, now):
         if (w["expiry"] and w["expiry"] <= now) or (w["end"] and w["end"] <= now):
             continue
         out.append(dict(w, upcoming=bool(w["start"] and w["start"] > now)))
-    rank = {"Harbour": 0, "Metropolitan": 1, "Check area": 2, "Coastal": 3, "Statewide": 4}
+    rank = {"Local waters": 0, "District": 1, "Check area": 2, "Coastal": 3, "Statewide": 4}
     return sorted(out, key=lambda w: (w["upcoming"], min(rank[s] for s in w["scopes"])))
 
 

@@ -157,3 +157,16 @@ class TideAndVerify(unittest.TestCase):
     def test_verify_uses_circular_error(self):
         v = calc.verify([dict(fw=10, ow=12, fg=20, og=None, fd=350, od=10), dict(fw=3, ow=3, fg=5, og=9, fd=0, od=180)])
         self.assertEqual((v["wind"], v["gust"], v["dir"]), (dict(n=2, mae=1.0), dict(n=1, mae=4.0), dict(n=1, mae=20.0)))
+
+
+class ModelledTide(unittest.TestCase):
+    def test_extrema(self):
+        import math
+        curve = [(i * 3600, math.cos(i * 2 * math.pi / 12.4)) for i in range(30)]
+        ev = calc.extrema(curve)
+        self.assertEqual([e["type"] for e in ev], ["low", "high", "low", "high"])
+        self.assertLess(abs(ev[1]["t"] - 12.4 * 3600), 600)
+
+    def test_wiggles_dropped(self):
+        curve = [(i * 3600, h) for i, h in enumerate([0, 1, 0.97, 0.99, 0, -1, 0])]
+        self.assertEqual([e["type"] for e in calc.extrema(curve)], ["high", "low"])

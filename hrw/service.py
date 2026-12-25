@@ -38,25 +38,48 @@ class Service:
         self.tides = tides.load()
         self.custom, self.custom_lock = {}, threading.Lock()
 
+    def venue(self, q):
+        """The place for this request. Opening one starts its collection."""
+        v = config.venue(config.venue_id(pick(q, "club", config.CLUBS, config.DEFAULT_CLUB)))
+        if self.collector:
+            self.collector.open(v["id"])
+        return v
+
+    def clubs(self, q):
+        return dict(source=config.CLUB_SOURCE, clubs=[dict(id=k, name=c["name"], place=c["place"], state=config.BOM_STATES[c["state"]].upper(), short=config.short(k))
+                                                      for k, c in config.CLUBS.items()])
+
+    def job(self, sid, v):
+        return sid + ":" + (v["state"] if config.SCHEDULE[sid]["scope"] == "state" else v["id"])
+
+    def official(self, v):
+        got = {k: self.db.doc("official:" + v[k]) if v[k] else (None, None) for k in ("enclosed", "coastal")}
+        return dict({k: d for k, (d, _) in got.items()}, fetched=max((t for _, t in got.values() if t), default=None))
+
     # ---- sources
-    def sources(self, now):
+    def sources(self, v, now):
         known, out = self.db.sources(), []
+        urls = dict(bom_obs=v["obs_url"], bom_history=v["obs_url"], bom_warnings=v["warn_url"], bom_forecast=v["marine_url"],
+                    models="https://open-meteo.com/en/docs", marine="https://open-meteo.com/en/docs/marine-weather-api")
         for sid, s in config.SCHEDULE.items():
-            r = known.get(sid, {})
+            if sid == "marine" and not v["marine"] or sid == "bom_forecast" and not (v["enclosed"] or v["coastal"]):
+                continue
+            r = known.get(self.job(sid, v), {})
             ok = r.get("success")
             state = "waiting" if not r.get("attempt") else "unavailable" if not ok else "stale" if now - ok > s["stale"] else "ok"
-            out.append(dict(id=sid, name=s["name"], url=s["url"], every_s=s["every"], state=state, last_success=ok,
-                            last_attempt=r.get("attempt"), error=r.get("error"), fails=r.get("fails", 0), issued=r.get("issued")))
-        ev = self.tides["events"]
-        out.append(dict(id="tides", name="NSW tide tables (imported PDF)", url=config.NSW_TIDE_PAGE, every_s=None,
-                        state="ok" if ev and ev[-1]["t"] > now else "unavailable", last_success=(self.tides["meta"] or {}).get("imported"),
-                        last_attempt=None, error=None if ev and ev[-1]["t"] > now else "No current tide table imported. Run tools/import_tides.py.",
-                        fails=0, issued=None))
+            out.append(dict(id=sid, name=s["name"] + (", " + config.BOM_STATES[v["state"]].upper() if s["scope"] == "state" else ""), url=urls[sid], every_s=s["every"],
+                            state=state, last_success=ok, last_attempt=r.get("attempt"), error=r.get("error"), fails=r.get("fails", 0), issued=r.get("issued")))
+        if v["tides"]:
+            ev = self.tides["events"]
+            good = ev and ev[-1]["t"] > now
+            out.append(dict(id="tides", name="NSW tide tables (imported PDF)", url=config.NSW_TIDE_PAGE, every_s=None,
+                            state="ok" if good else "unavailable", last_success=(self.tides["meta"] or {}).get("imported"),
+                            last_attempt=None, error=None if good else "No current tide table imported. Run tools/import_tides.py.", fails=0, issued=None))
         return out
 
     # ---- now
-    def station(self, sid, now):
-        meta = config.STATIONS[sid]
+    def station(self, v, sid, now):
+        meta = v["stations"][sid]
         rows = self.db.series(sid, now - 4 * HOUR)
         windy = [r for r in rows if r["wind"] is not None]
         last = windy[-1] if windy else None
@@ -74,24 +97,42 @@ class Service:
                 out["dynamics"] = [calc.change(windy, m) for m in (10, 30, 60)]
         return out
 
-    def warnings(self, now):
-        d, fetched = self.db.doc("warnings")
+    def warnings(self, v, now):
+        d, fetched = self.db.doc("warnings:" + v["state"])
         if d is None:
             return dict(status="unavailable", checked=None, items=[], products=[])
         fresh = now - fetched <= config.SCHEDULE["bom_warnings"]["stale"]
-        return dict(status="ok" if fresh else "stale", checked=fetched, items=bom.active(d["items"], now), products=d["products"])
+        return dict(status="ok" if fresh else "stale", checked=fetched, items=bom.active(bom.relevant(d["items"], v), now), products=d["products"])
 
-    def tide(self, now, start=None, end=None):
+    def tide(self, v, now, start=None, end=None):
+        a, b = start or now - 14 * HOUR, end or now + 40 * HOUR
+        if not v["tides"]:
+            return self.modelled_tide(v, now, a, b)
         ev = self.tides["events"]
         if not ev or ev[-1]["t"] <= now:
             return dict(status="unavailable", reason="No current official tide table has been imported", url=config.NSW_TIDE_PAGE)
-        a, b = start or now - 14 * HOUR, end or now + 40 * HOUR
-        return dict(calc.tide_state(ev, now), status="ok", meta=self.tides["meta"], events=[e for e in ev if a <= e["t"] <= b],
+        return dict(calc.tide_state(ev, now), status="ok", kind="official", place="Fort Denison", meta=self.tides["meta"], events=[e for e in ev if a <= e["t"] <= b],
                     measured=None, measured_note="No licensed gauge feed: predictions only")
 
-    def weather(self, now):
-        """Slow-changing readings from Observatory Hill."""
-        rows = self.db.series("94768", now - 4 * HOUR)
+    def modelled_tide(self, v, now, a, b):
+        """Sea level from an ocean model. Approximate, relative to mean sea level, and never called official."""
+        m, fetched = self.db.doc("marine:" + v["id"])
+        sea = (m or {}).get("sea") or []
+        if not sea or now - fetched > 86400 or sea[-1][0] <= now + HOUR:
+            return dict(status="unavailable", reason="No tide data for this club" if m or not v["marine"] else "Tide model not loaded", url=config.TIDE_PAGE)
+        ev = calc.extrema(sea)
+        ahead = [e for e in ev if e["t"] > now]
+        before = [h for t, h in sea if t <= now]
+        after = [h for t, h in sea if t > now]
+        step = after[0] - before[-1] if before else 0
+        return dict(status="ok", kind="modelled", place="Near the club", url=config.TIDE_PAGE, fetched=fetched, events=[e for e in ev if a <= e["t"] <= b],
+                    curve=[p for p in sea if a <= p[0] <= b], prev=None, next_high=next((e for e in ahead if e["type"] == "high"), None),
+                    next_low=next((e for e in ahead if e["type"] == "low"), None), phase=None if abs(step) < 0.03 else "rising" if step > 0 else "falling",
+                    measured=None, measured_note="Ocean model, not a gauge")
+
+    def weather(self, v, now):
+        """Slow-changing readings from the venue's main weather station."""
+        rows = self.db.series(v["weather"], now - 4 * HOUR)
         out = {}
         for k in ("temp", "feels", "pres", "rain", "hum", "vis"):
             got = [r for r in rows if r[k] is not None]
@@ -100,35 +141,42 @@ class Service:
         if "pres" in out:
             then = calc.nearest([r for r in rows if r["pres"] is not None], out["pres"]["t"] - 3 * HOUR, 900)
             out["pres"]["change3h"] = round(out["pres"]["v"] - then["pres"], 1) if then else None
-        return dict(station="Observatory Hill", readings=out)
+        return dict(station=v["stations"][v["weather"]]["short"], readings=out)
 
     def state(self, q):
-        now = int(time.time())
-        area = pick(q, "area", config.AREAS, "central")
-        official, off_t = self.db.doc("official")
-        stations = [self.station(s, now) for s in config.STATIONS]
-        sun, _ = self.db.doc("sun")
-        return dict(now=now, area=area, areas=config.AREAS, clubs=config.CLUBS, stations=stations, warnings=self.warnings(now),
-                    tide=self.tide(now), weather=self.weather(now), official=dict(official or {}, fetched=off_t), sun=sun or [],
-                    sources=self.sources(now), links=config.LINKS, summary=self.summary(stations, now),
-                    models={k: v["name"] for k, v in config.MODELS.items()}, waves=self.waves_now(now))
+        now, v = int(time.time()), self.venue(q)
+        cid = q.get("club") or config.DEFAULT_CLUB
+        area = pick(q, "area", v["areas"], v["area"])
+        me = config.CLUBS[cid]
+        near = {k: dict(name=c["name"], place=c["place"], lat=c["lat"], lon=c["lon"], short=config.short(k)) for k, c in config.CLUBS.items()
+                if k == cid or v["box"]["lat"][0] <= c["lat"] <= v["box"]["lat"][1] and v["box"]["lon"][0] <= c["lon"] <= v["box"]["lon"][1] and k in (cid, "RSYS", "CYCA")}
+        stations = [self.station(v, s, now) for s in v["stations"]]
+        sun, _ = self.db.doc("sun:" + v["id"])
+        return dict(now=now, club=cid, club_name=me["name"], club_short=config.short(cid), venue=v["id"], waters=v["waters"], tz=str(v["zone"]), city=v["city"],
+                    defaults=dict(area=v["area"], station=v["areas"][v["area"]]["station"], hidden=v["hidden"], sector=v["sector"]), box=v["box"],
+                    urls=dict(obs=v["obs_url"], warnings=v["warn_url"], marine=v["marine_url"]), marine_note=v["marine_note"],
+                    area=area, areas=v["areas"], clubs=near, stations=stations, warnings=self.warnings(v, now),
+                    tide=self.tide(v, now), weather=self.weather(v, now), official=self.official(v), sun=sun or [],
+                    sources=self.sources(v, now), links=v["links"], summary=self.summary(v, stations),
+                    models={k: m["name"] for k, m in config.MODELS.items()}, waves=self.waves_now(v, now))
 
-    def waves_now(self, now):
-        m, fetched = self.db.doc("marine")
-        if not m or now - fetched > config.SCHEDULE["marine"]["stale"]:
+    def waves_now(self, v, now):
+        m, fetched = self.db.doc("marine:" + v["id"])
+        if not m or not m["rows"] or now - fetched > config.SCHEDULE["marine"]["stale"]:
             return None
         return dict(point=m["point"], grid=m["grid"], fetched=fetched, rows=[r for r in m["rows"] if now - HOUR < r["t"] <= now + 12 * HOUR])
 
-    def summary(self, stations, now):
+    def summary(self, v, stations):
         """Short factual lines. A fact is left out when its source is missing or stale."""
         ok = {s["id"]: s for s in stations if s["status"] == "ok"}
         out = []
-        a, b = ok.get("94769"), ok.get("95766")
+        pair = ("94769", "95766") if v["id"] == "sydney" else tuple(v["stations"])[:2]
+        a, b = (ok.get(i) for i in (pair + (None, None))[:2])
         if a and b and abs(a["latest"]["t"] - b["latest"]["t"]) <= 600:
             d = b["latest"]["wind"] - a["latest"]["wind"]
             if abs(d) >= 2:
-                out.append("Wedding Cake West %d kt %s than Fort Denison" % (abs(d), "stronger" if d > 0 else "lighter"))
-        k = ok.get("95756")
+                out.append("%s %d kt %s than %s" % (b["name"], abs(d), "stronger" if d > 0 else "lighter", a["name"]))
+        k = ok.get("95756") if v["id"] == "sydney" else None
         if k and a and k["latest"]["dir"] is not None and calc.in_sector(k["latest"]["dir"], 135, 225) and k["latest"]["wind"] >= 15 \
                 and not calc.in_sector(a["latest"]["dir"], 135, 225):
             out.append("Southerly %d kt at Kurnell, not yet at Fort Denison" % k["latest"]["wind"])
@@ -136,14 +184,14 @@ class Service:
 
     # ---- series and forecast
     def series(self, q):
-        now = int(time.time())
+        now, v = int(time.time()), self.venue(q)
         hours = num(q, "hours", 12, 0.5, 72)
         keys = ("t", "wind", "gust", "dir")
         return dict(now=now, stations={s: [{k: r[k] for k in keys} for r in self.db.series(s, now - int(hours * HOUR) - 900)
-                                           if r["wind"] is not None] for s in config.STATIONS})
+                                           if r["wind"] is not None] for s in v["stations"]})
 
-    def custom_forecast(self, lat, lon):
-        key = (round(lat, 2), round(lon, 2))
+    def custom_forecast(self, lat, lon, cell):
+        key = (round(lat, 2), round(lon, 2), cell)
         with self.custom_lock:
             hit = self.custom.get(key)
             if hit and time.time() - hit["fetched"] < 1800:
@@ -151,21 +199,21 @@ class Service:
             recent = [c for c in self.custom.values() if time.time() - c["fetched"] < 60]
             if len(recent) >= 5:
                 raise BadRequest("too many new pins this minute, try again shortly")
-            d = openmeteo.fetch_forecast([dict(lat=key[0], lon=key[1])])[0]
+            d = openmeteo.fetch_forecast([dict(lat=key[0], lon=key[1])], cell)[0]
             parsed, _ = openmeteo.parse_forecast(d)
             self.custom[key] = dict(fetched=int(time.time()), models=parsed)
             while len(self.custom) > 50:
                 self.custom.pop(min(self.custom, key=lambda k: self.custom[k]["fetched"]))
             return self.custom[key]
 
-    def models_for(self, q):
+    def models_for(self, v, q):
         if q.get("lat"):
-            box = config.CUSTOM_BOX
-            c = self.custom_forecast(num(q, "lat", None, *box["lat"]), num(q, "lon", 151.2254, *box["lon"]))
+            box = v["box"]
+            c = self.custom_forecast(num(q, "lat", None, *box["lat"]), num(q, "lon", sum(box["lon"]) / 2, *box["lon"]), v["cell"])
             return {m: dict(rows=r, fetched=c["fetched"], run=None) for m, r in c["models"].items()}
-        area = pick(q, "area", config.AREAS, "central")
+        area = pick(q, "area", v["areas"], v["area"])
         got = {m: self.db.latest_fc(area, m) for m in config.MODELS}
-        return {m: v for m, v in got.items() if v["rows"]}
+        return {m: g for m, g in got.items() if g["rows"]}
 
     def next_change(self, rows, now):
         ahead = [r for r in rows if now - HOUR < r["t"] <= now + 12 * HOUR]
@@ -180,29 +228,30 @@ class Service:
         return None
 
     def forecast(self, q):
-        now = int(time.time())
-        models = self.models_for(q)
+        now, v = int(time.time()), self.venue(q)
+        models = self.models_for(v, q)
         stale = config.SCHEDULE["models"]["stale"]
-        success = (self.db.sources().get("models") or {}).get("success")
+        success = (self.db.sources().get("models:" + v["id"]) or {}).get("success")
         keys = ("t", "wind", "gust", "dir", "pop", "rain", "pres", "uv", "vis", "temp")
-        out = {m: dict(name=config.MODELS[m]["name"], run=v["run"], fetched=v["fetched"], next_change=self.next_change(v["rows"], now),
-                       rows=[{k: r.get(k) for k in keys} for r in v["rows"]]) for m, v in models.items()}
+        out = {m: dict(name=config.MODELS[m]["name"], run=g["run"], fetched=g["fetched"], next_change=self.next_change(g["rows"], now),
+                       rows=[{k: r.get(k) for k in keys} for r in g["rows"]]) for m, g in models.items()}
         status = "unavailable" if not out else "ok" if q.get("lat") or (success and now - success <= stale) else "stale"
         return dict(now=now, status=status, checked=success, models=out)
 
     # ---- plan
     def session(self, q):
-        now = int(time.time())
-        date, start_s = q.get("date") or calc.local(now).strftime("%Y-%m-%d"), q.get("start") or "13:00"
+        now, v = int(time.time()), self.venue(q)
+        tz = v["zone"]
+        date, start_s = q.get("date") or calc.local(now, tz).strftime("%Y-%m-%d"), q.get("start") or "13:00"
         try:
-            start = calc.to_utc(date, start_s)
+            start = calc.to_utc(date, start_s, tz)
         except ValueError as e:
             raise BadRequest(str(e))
         end = start + int(num(q, "minutes", 180, 30, 1440, int)) * 60
-        area = pick(q, "area", config.AREAS, "central")
-        models = self.models_for(q)
+        area = pick(q, "area", v["areas"], v["area"])
+        models = self.models_for(v, q)
         primary = pick(q, "model", config.MODELS, "ecmwf_ifs025")
-        sums = {m: calc.session(v["rows"], start, end) for m, v in models.items()}
+        sums = {m: calc.session(g["rows"], start, end) for m, g in models.items()}
         sums = {m: s for m, s in sums.items() if s}
         limits = dict(max_wind=num(q, "max_wind", None, 1, 100), max_gust=num(q, "max_gust", None, 1, 150),
                       min_wind=num(q, "min_wind", None, 0, 60), max_shift=num(q, "max_shift", None, 5, 180))
@@ -218,41 +267,48 @@ class Service:
             if limits["max_shift"] and s["max_step"] is not None and abs(s["max_step"]) > limits["max_shift"]:
                 flags.append("%s shifts %d° within an hour, above your %d°" % (name, abs(round(s["max_step"])), limits["max_shift"]))
         length, windows = end - start, []
-        day0 = calc.day_start(start)
+        day0 = calc.day_start(start, tz)
         rows = models.get(primary, {}).get("rows", [])
         for h in range(6, 20, 2):
             a = day0 + h * HOUR
             s = calc.session(rows, a, a + length) if a + length > now else None
             if s and rows[-1]["t"] >= a + length:
                 windows.append(dict(s, start=a, end=a + length))
-        sid = config.AREAS[area]["station"]
+        place = v["areas"][area]
+        sid = place["station"]
         obs = [dict(t=r["t"], wind=r["wind"], gust=r["gust"], dir=r["dir"]) for r in self.db.series(sid, start - 3 * HOUR, min(now, end + HOUR)) if r["wind"] is not None]
-        sun = next((s for s in (self.db.doc("sun")[0] or []) if s["rise"] >= day0 and s["rise"] < day0 + 86400), None)
-        marine, m_t = self.db.doc("marine")
+        sun = next((s for s in (self.db.doc("sun:" + v["id"])[0] or []) if s["rise"] >= day0 and s["rise"] < day0 + 86400), None)
+        marine, m_t = self.db.doc("marine:" + v["id"])
         waves = None
-        if area == "heads" and not q.get("lat") and marine:
+        if place.get("waves") and not q.get("lat") and marine:
             wr = [r for r in marine["rows"] if start - HOUR < r["t"] < end + HOUR]
-            waves = dict(point=marine["point"], grid=marine["grid"], fetched=m_t, rows=wr) if wr else None
-        warn = self.warnings(now)
+            waves = dict(point=marine["point"], grid=marine["grid"], fetched=m_t, rows=wr, note=v["marine_note"]) if wr else None
+        warn = self.warnings(v, now)
         warn["items"] = [w for w in warn["items"] if (w["start"] or 0) < end and (w["end"] or w["expiry"] or end) > start]
         return dict(now=now, start=start, end=end, area=area, station=sid, primary=primary, summaries=sums, flags=flags, limits=limits,
-                    agreement=calc.agreement({m: v["rows"] for m, v in models.items()}, start, end), windows=windows, observed=obs, sun=sun,
-                    tide=self.tide(now, start - 8 * HOUR, end + 8 * HOUR), waves=waves, warnings=warn, official=self.db.doc("official")[0],
+                    agreement=calc.agreement({m: g["rows"] for m, g in models.items()}, start, end), windows=windows, observed=obs, sun=sun,
+                    tide=self.tide(v, now, start - 8 * HOUR, end + 8 * HOUR), waves=waves, warnings=warn, official=self.official(v), zone_key=self.zone_key(v, place, q),
                     custom=bool(q.get("lat")))
 
+    def zone_key(self, v, place, q):
+        """Which BOM written forecast suits this area, falling back to the one that exists."""
+        want = "enclosed" if q.get("lat") else place.get("official", "enclosed")
+        return want if v[want] else "coastal" if want == "enclosed" else "enclosed"
+
     def briefing(self, q):
-        s = self.session(q)
-        now, f = s["now"], lambda t, p="%a %-d %b %H:%M": calc.local(t).strftime(p)
-        L = ["HARBOUR RACE WEATHER: planning briefing", "Prepared %s Sydney time" % f(now),
-             "%s, %s to %s" % ("Custom pin" if s["custom"] else config.AREAS[s["area"]]["name"], f(s["start"]), f(s["end"])), ""]
+        s, v = self.session(q), self.venue(q)
+        club = config.CLUBS[q.get("club") or config.DEFAULT_CLUB]["name"]
+        now, f = s["now"], lambda t, p="%a %-d %b %H:%M": calc.local(t, v["zone"]).strftime(p)
+        L = ["HARBOUR RACE WEATHER: planning briefing", club, "Prepared %s %s time" % (f(now), v["city"]),
+             "%s, %s to %s" % ("Custom pin" if s["custom"] else v["areas"][s["area"]]["name"], f(s["start"]), f(s["end"])), ""]
         w = s["warnings"]
         if w["status"] != "ok":
-            L.append("WARNINGS: feed %s. Check bom.gov.au/nsw/warnings" % w["status"])
+            L.append("WARNINGS: feed %s. Check %s" % (w["status"], v["warn_url"][12:-1]))
         elif w["items"]:
             L += ["WARNING: %s (%s) issued %s" % (x["title"], ", ".join(x["areas"]) or "see official text", f(x["issued"])) for x in w["items"]]
         else:
             L.append("Warnings: none listed by BOM for this window, checked %s. This can change." % f(w["checked"], "%H:%M"))
-        st = self.station(s["station"], now)
+        st = self.station(v, s["station"], now)
         if st["latest"]:
             o = st["latest"]
             L.append("Observed, %s %s: %d kt%s%s%s" % (st["name"], f(o["t"], "%a %H:%M"), o["wind"],
@@ -269,57 +325,60 @@ class Service:
             L.append("Forecast models: unavailable for this window")
         if s["agreement"]:
             L.append("Model spread: up to %d kt and %d° across %d models" % (round(s["agreement"]["speed_spread"]), round(s["agreement"]["dir_spread"]), s["agreement"]["models"]))
-        key = "coastal" if s["area"] == "heads" else "enclosed"
+        key = s["zone_key"]
         p = next((p for p in ((s["official"] or {}).get(key) or {}).get("periods", []) if p["start"] < s["end"] and p["end"] > s["start"]), None)
         if p:
             L += ["", "BOM %s: %s" % (s["official"][key]["area"], p["winds"] or ""), p["weather"] or ""]
         if s["tide"]["status"] == "ok":
             inside = [e for e in s["tide"]["events"] if s["start"] - 4 * HOUR <= e["t"] <= s["end"] + 4 * HOUR]
-            L.append("Tide, Fort Denison predicted: " + ", ".join("%s %.2f m %s" % (e["type"], e["h"], f(e["t"], "%H:%M")) for e in inside))
+            L.append(("Tide, Fort Denison predicted: " if s["tide"]["kind"] == "official" else "Tide, ocean model near the club, above mean sea level (approximate): ") + ", ".join("%s %.2f m %s" % (e["type"], e["h"], f(e["t"], "%H:%M")) for e in inside))
         else:
             L.append("Tide: unavailable")
         L += ["Review: " + x for x in s["flags"]]
-        L += ["", "Sources: Bureau of Meteorology; Open-Meteo.com (CC BY 4.0); Transport for NSW tide tables.",
+        L += ["", "Sources: Bureau of Meteorology; Open-Meteo.com (CC BY 4.0)%s." % ("; Transport for NSW tide tables" if v["tides"] else ""),
               "Independent planning aid. Not a safety clearance. Check official warnings, notices and race instructions."]
         return dict(text="\n".join(L))
 
     # ---- history
     def history(self, q):
-        now = int(time.time())
-        sid = pick(q, "station", config.STATIONS, "94769")
+        now, v = int(time.time()), self.venue(q)
+        tz = v["zone"]
+        sid = pick(q, "station", v["stations"], v["areas"][v["area"]]["station"])
         days = num(q, "days", 3, 1, 30, int)
-        sector = dict(lo=num(q, "lo", 20, 0, 360), hi=num(q, "hi", 80, 0, 360), min_kt=num(q, "min_kt", 8, 1, 40), persist_min=num(q, "persist", 60, 30, 240))
-        t0 = calc.day_start(now)
+        lo, hi = v["sector"] or (None, None)
+        sector = dict(lo=num(q, "lo", lo, 0, 360), hi=num(q, "hi", hi, 0, 360), min_kt=num(q, "min_kt", 8, 1, 40), persist_min=num(q, "persist", 60, 30, 240))
+        t0 = calc.day_start(now, tz)
         starts = [t0]
         while len(starts) < days:
-            starts.append(calc.day_start(starts[-1] - HOUR))
+            starts.append(calc.day_start(starts[-1] - HOUR, tz))
         rows = [r for r in self.db.series(sid, starts[-1]) if r["wind"] is not None]
         out, keys = [], ("t", "wind", "gust", "dir")
         for a in reversed(starts):
-            b = calc.next_day(a)
+            b = calc.next_day(a, tz)
             mine = [r for r in rows if a <= r["t"] < b]
-            on = calc.onset(mine, a, now, **sector)
+            on = calc.onset(mine, a, now, **sector) if None not in (sector["lo"], sector["hi"]) else dict(status="no sector set", onset=None)
             out.append(dict(day=a, end=b, rows=[{k: r[k] for k in keys} for r in mine], coverage=round(calc.day_bins(mine, a, 0, 24), 2), **{k: on[k] for k in ("status", "onset")}))
         first = self.db.c.execute("SELECT MIN(t) t FROM obs WHERE station=?", (sid,)).fetchone()["t"]
-        return dict(now=now, station=sid, days=out, sector=sector, summary=calc.onset_summary(out), archive_from=first)
+        return dict(now=now, station=sid, days=out, sector=sector, summary=calc.onset_summary(out, tz), archive_from=first)
 
     MIN_SIMILAR = 10
 
     def similar(self, q):
-        now = int(time.time())
-        sid = pick(q, "station", config.STATIONS, "94769")
+        now, v = int(time.time()), self.venue(q)
+        tz = v["zone"]
+        sid = pick(q, "station", v["stations"], v["areas"][v["area"]]["station"])
 
         def morning(a):
             rows = [r for r in self.db.series(sid, a + 7 * HOUR, a + 10 * HOUR) if r["wind"] is not None]
             if len(rows) < 4:
                 return None
-            pres = [r["pres"] for r in self.db.series("94768", a + 7 * HOUR, a + 10 * HOUR) if r["pres"] is not None]
+            pres = [r["pres"] for r in self.db.series(v["weather"], a + 7 * HOUR, a + 10 * HOUR) if r["pres"] is not None]
             return dict(day=a, wind=sum(r["wind"] for r in rows) / len(rows), dir=calc.vector_mean([r["dir"] for r in rows], [r["wind"] for r in rows]),
                         pres=sum(pres) / len(pres) if pres else None)
-        today = morning(calc.day_start(now))
-        past, a = [], calc.day_start(now)
+        today = morning(calc.day_start(now, tz))
+        past, a = [], calc.day_start(now, tz)
         for _ in range(180):
-            a = calc.day_start(a - HOUR)
+            a = calc.day_start(a - HOUR, tz)
             m = morning(a)
             if m:
                 past.append(m)
@@ -338,10 +397,10 @@ class Service:
 
     def verification(self, q):
         """Score forecasts held before the event against what was then observed."""
-        now = int(time.time())
+        now, v = int(time.time()), self.venue(q)
         lead = num(q, "lead", 6, 1, 24, int)
         out = []
-        for area, a in config.AREAS.items():
+        for area, a in v["areas"].items():
             if not a["station_in_area"]:
                 continue
             obs = [r for r in self.db.series(a["station"], now - 31 * 86400) if r["wind"] is not None]
@@ -357,5 +416,5 @@ class Service:
                     o = calc.nearest(hour + by_hour.get(r["t"] // HOUR + 1, []), r["t"], 600)
                     gs = [x["gust"] for x in hour if x["gust"] is not None]
                     pairs.append(dict(fw=r["wind"], fg=r["gust"], fd=r["dir"], ow=o and o["wind"], od=o and o["dir"], og=max(gs) if len(gs) >= 2 else None))
-                out.append(dict(area=a["name"], station=config.STATIONS[a["station"]]["name"], model=config.MODELS[m]["name"], **calc.verify(pairs)))
+                out.append(dict(area=a["name"], station=v["stations"][a["station"]]["name"], model=config.MODELS[m]["name"], **calc.verify(pairs)))
         return dict(lead_hours=lead, days=30, rows=out)

@@ -1,4 +1,4 @@
-"""Background polling: one thread per source, jittered exponential backoff, circuit breaker."""
+"""Background polling: one thread per source and place, jittered exponential backoff, circuit breaker."""
 import random
 import threading
 import time
@@ -9,68 +9,121 @@ from .sources import bom, openmeteo
 
 
 class Collector:
+    """Jobs are keyed "source:scope": a state letter for BOM files, a venue id for models and waves."""
+
     def __init__(self, db, log=print):
         self.db, self.log = db, log
-        self.wake = {s: threading.Event() for s in config.SCHEDULE}
-        self.last = {}
+        self.lock, self.wake, self.last = threading.Lock(), {}, {}
+        self.running = False
+        held, _ = db.doc("venues")
+        self.venues = {v: t for v, t in (held or {}).items() if v == "sydney" or v in config.CLUBS}
+        self.venues.setdefault("sydney", 0)  # always collected, so its archive has no gaps
+
+    # ---- which places to collect
+    def active(self, state=None):
+        now = time.time()
+        with self.lock:
+            on = [v for v, t in self.venues.items() if v == "sydney" or now - t < config.VENUE_IDLE_S]
+        return [v for v in map(config.venue, on) if state in (None, v["state"])]
+
+    def jobs(self):
+        out = set()
+        for v in self.active():
+            for sid, s in config.SCHEDULE.items():
+                if sid != "marine" or v["marine"]:
+                    out.add(sid + ":" + (v["state"] if s["scope"] == "state" else v["id"]))
+        return out
+
+    def open(self, vid):
+        """Note that someone is using a venue, and start collecting it if it is new."""
+        now = int(time.time())
+        with self.lock:
+            before = self.venues.get(vid, 0)
+            if now - before < 3600:
+                return
+            self.venues[vid] = now
+            others = sorted((v for v in self.venues if v not in ("sydney", vid)), key=self.venues.get)
+            for v in others[:max(0, len(self.venues) - config.MAX_VENUES)]:
+                del self.venues[v]
+            self.db.put_doc("venues", self.venues, now)
+        if vid != "sydney" and now - before > config.VENUE_IDLE_S:
+            for sid in ("bom_obs", "bom_history", "bom_forecast"):  # the state's files now need these stations and zones too
+                e = self.wake.get(sid + ":" + config.venue(vid)["state"])
+                if e:
+                    e.set()
+        if self.running:
+            self.start()
 
     def raw(self, name, blob):
         d = config.DATA / "raw"
         d.mkdir(parents=True, exist_ok=True)
         (d / name).write_bytes(blob)
 
-    def bom_obs(self, now):
-        blob = bom.fetch([config.BOM_OBS])[config.BOM_OBS]
-        rows, issued = bom.parse_obs(blob, now)
-        self.raw(config.BOM_OBS, blob)
-        self.db.put_obs(rows, config.BOM_OBS[:-4], now)
+    def stations(self, state):
+        return {s for v in self.active(state) for s in v["stations"]}
+
+    # ---- sources
+    def bom_obs(self, now, state):
+        name = config.BOM_OBS.format(state)
+        blob = bom.fetch([name])[name]
+        rows, issued = bom.parse_obs(blob, now, self.stations(state))
+        self.raw(name, blob)
+        self.db.put_obs(rows, name[:-4], now)
         return issued
 
-    def bom_history(self, now):
-        blob = bom.fetch([config.BOM_HISTORY])[config.BOM_HISTORY]
-        self.db.put_obs(bom.parse_history(blob, now), config.BOM_HISTORY[:-4], now)
+    def bom_history(self, now, state):
+        name = config.BOM_HISTORY.format(state)
+        blob = bom.fetch([name])[name]
+        self.db.put_obs(bom.parse_history(blob, now, self.stations(state)), name[:-4], now)
         self.db.prune(now)
 
-    def bom_warnings(self, now):
-        files = bom.fetch([], bom.is_warning_file)
+    def bom_warnings(self, now, state):
+        files = bom.fetch([], lambda n: bom.is_warning_file(n, state), expect=config.BOM_OBS.format(state))
         found = []
         for name, xml in files.items():  # any unreadable product fails the whole poll: never a false all-clear
             found += bom.parse_warning(name, xml)
-        self.db.put_doc("warnings", dict(items=found, products=sorted(files)), now)
+        self.db.put_doc("warnings:" + state, dict(items=found, products=sorted(files)), now)
 
-    def bom_forecast(self, now):
-        files = bom.fetch([config.BOM_ENCLOSED, config.BOM_COASTAL])
-        enclosed = bom.parse_forecast(files[config.BOM_ENCLOSED], "NSW_MW009")
-        coastal = bom.parse_forecast(files[config.BOM_COASTAL], "NSW_MW004")
-        self.db.put_doc("official", dict(enclosed=enclosed, coastal=coastal), now)
-        return enclosed["issued"]
+    def bom_forecast(self, now, state):
+        zones = sorted({z for v in self.active(state) for z in (v["enclosed"], v["coastal"]) if z})
+        if not zones:
+            return None
+        files = bom.fetch(sorted({config.ZONES[z]["product"] + ".xml" for z in zones}))
+        issued = []
+        for z in zones:
+            f = bom.parse_forecast(files[config.ZONES[z]["product"] + ".xml"], z)
+            self.db.put_doc("official:" + z, f, now)
+            issued.append(f["issued"])
+        return max(i for i in issued if i) if any(issued) else None
 
-    def models(self, now):
-        runs = openmeteo.runs(now)
-        sun = None
-        for (area, _), d in zip(config.AREAS.items(), openmeteo.fetch_forecast(list(config.AREAS.values()))):
+    def models(self, now, vid):
+        v, runs, sun = config.venue(vid), openmeteo.runs(now), None
+        for (area, _), d in zip(v["areas"].items(), openmeteo.fetch_forecast(list(v["areas"].values()), v["cell"])):
             parsed, sun = openmeteo.parse_forecast(d)
             for model, rows in parsed.items():
                 self.db.put_fc(area, model, rows, runs[model], now)
-        self.db.put_doc("sun", sun, now)
+        self.db.put_doc("sun:" + vid, sun, now)
         known = [r for r in runs.values() if r]
         return max(known) if known else None
 
-    def marine(self, now):
-        self.db.put_doc("marine", openmeteo.fetch_marine(), now)
+    def marine(self, now, vid):
+        v = config.venue(vid)
+        self.db.put_doc("marine:" + vid, openmeteo.fetch_marine(v["marine"], v["sea_level"]), now)
 
-    def poll(self, sid):
-        self.last[sid] = time.time()
+    def poll(self, job):
+        sid, scope = job.split(":")
+        self.last[job] = time.time()
         try:
-            issued = getattr(self, sid)(int(time.time()))
-            self.db.mark(sid, True, issued=issued)
+            issued = getattr(self, sid)(int(time.time()), scope)
+            self.db.mark(job, True, issued=issued)
             return True
         except Exception as e:  # a failing source must never take down another
-            self.db.mark(sid, False, "%s: %s" % (type(e).__name__, str(e)[:200]))
-            self.log("[%s] %s" % (sid, traceback.format_exc(limit=1).strip().splitlines()[-1]))
+            self.db.mark(job, False, "%s: %s" % (type(e).__name__, str(e)[:200]))
+            self.log("[%s] %s" % (job, traceback.format_exc(limit=1).strip().splitlines()[-1]))
             return False
 
-    def delay(self, sid, fails):
+    def delay(self, job, fails):
+        sid = job.split(":")[0]
         every = config.SCHEDULE[sid]["every"]
         if not fails and sid == "bom_obs":
             # BOM issues about a minute after each ten-minute mark, so look at 2 and 5 minutes past it.
@@ -82,24 +135,36 @@ class Collector:
             return max(every, 1800) * random.uniform(0.9, 1.1)
         return min(30 * 2 ** (fails - 1), 900) * random.uniform(0.7, 1.3)
 
-    def loop(self, sid):
-        s = self.db.sources().get(sid)
+    def loop(self, job):
+        wake, sid = self.wake[job], job.split(":")[0]
+        s = self.db.sources().get(job)
         if s and s["success"] and not s["fails"]:  # a restart does not re-hit providers early
-            self.wake[sid].wait(max(0, s["success"] + config.SCHEDULE[sid]["every"] - time.time()))
+            wake.wait(max(0, s["success"] + config.SCHEDULE[sid]["every"] - time.time()))
         while True:
-            self.wake[sid].clear()
-            self.poll(sid)
-            self.wake[sid].wait(self.delay(sid, self.db.sources()[sid]["fails"]))
+            wake.clear()
+            self.poll(job)
+            wake.wait(self.delay(job, self.db.sources()[job]["fails"]))
+            if job not in self.jobs():  # the club has not been opened for a while
+                with self.lock:
+                    self.wake.pop(job, None)
+                if job in self.jobs():  # reopened at this very moment
+                    self.start()
+                return
 
     def start(self):
-        for sid in config.SCHEDULE:
-            threading.Thread(target=self.loop, args=(sid,), daemon=True, name=sid).start()
+        self.running = True
+        for job in sorted(self.jobs()):
+            with self.lock:
+                if job in self.wake:
+                    continue
+                self.wake[job] = threading.Event()
+            threading.Thread(target=self.loop, args=(job,), daemon=True, name=job).start()
 
-    def refresh(self):
+    def refresh(self, state):
         """User refresh: at most one extra poll a minute per source, shared by everyone."""
         asked = []
-        for sid in ("bom_obs", "bom_warnings"):
-            if time.time() - self.last.get(sid, 0) > 60:
-                self.wake[sid].set()
-                asked.append(sid)
+        for job in ("bom_obs:" + state, "bom_warnings:" + state):
+            if job in self.wake and time.time() - self.last.get(job, 0) > 60:
+                self.wake[job].set()
+                asked.append(job)
         return asked

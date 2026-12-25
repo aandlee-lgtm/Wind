@@ -1,4 +1,4 @@
-import {S, D, save, $, $$, esc, hm, when, ago, unit, spd, point, deg, arrow, isStale, now, api, where, COLOR} from './core.js';
+import {S, D, save, $, $$, esc, hm, when, ago, unit, spd, point, deg, arrow, isStale, now, api, where, color} from './core.js';
 import {shown, pickModel} from './now.js';
 
 const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet';
@@ -17,9 +17,9 @@ export async function render(v) {
   const base = Math.floor(now() / 3600) * 3600;
   v.className = 'mapv';
   v.innerHTML = `<div class="controls"><div class="bar">${[['obs', 'Measured'], ['model', 'Model'], ['clubs', 'Clubs']].map(([k, l]) => `<button type="button" class="chip" data-l="${k}" aria-pressed="${layers[k]}">${l}</button>`).join('')}<button type="button" class="chip" id="pin" aria-pressed="false">${S.pin ? 'Move my pin' : 'Set my pin'}</button></div>
-    <label class="slide">Model time <b id="ht"></b><input type="range" id="hr" min="0" max="48" value="${hour}"></label></div><div id="map" role="application" aria-label="Sydney Harbour map. The table below holds the same readings."></div>
+    <label class="slide">Model time <b id="ht"></b><input type="range" id="hr" min="0" max="48" value="${hour}"></label></div><div id="map" role="application" aria-label="Map around ${esc(D.state.club_name)}. The table below holds the same readings."></div>
     <section><h2>Readings and model at the same places</h2><div id="mt" class="scroll"></div><p class="dim">Planning context, not a chart. Solid arrows are measured; outlined arrows are model values. Nearby areas can share one 9–25 km model cell, so matching arrows are not local detail.</p>
-    <div class="links"><a href="https://www.bom.gov.au/products/IDR713.loop.shtml" rel="noopener">BOM radar</a><a href="https://wavewindtide.portauthoritynsw.com.au/" rel="noopener">Port Authority gauges</a><a href="${esc(D.state.links.at(-1)[1])}" rel="noopener">Marine notices</a></div></section>`;
+    <div class="links">${D.state.links.filter(([n]) => /radar|Port Authority|notices|marine forecasts/i.test(n)).map(([n, u]) => `<a href="${esc(u)}" rel="noopener">${esc(n)}</a>`).join('')}</div></section>`;
   const areas = Object.entries(D.state.areas);
   const got = await Promise.allSettled(areas.map(([k]) => api('forecast', {area: k})));
   fields = Object.fromEntries(areas.map(([k], i) => [k, got[i].value]));
@@ -32,10 +32,10 @@ export async function render(v) {
       ${areas.map(([k, a]) => { const r = at(k); return `<tr><th>${esc(a.name)}</th><td>model</td>${r ? `<td>${spd(r.wind)}</td><td>${spd(r.gust)}</td><td>${arrow(r.dir)} ${point(r.dir)} ${deg(r.dir)}</td><td>${when(t)}</td>` : '<td colspan="4">Unavailable</td>'}</tr>`; }).join('')}</tbody></table>`;
     if (!map) return;
     const L = window.L; layer.clearLayers();
-    const mark = (lat, lon, html, cls, pop) => L.marker([lat, lon], {icon: L.divIcon({className: 'mk ' + cls, html, iconSize: [64, 30], iconAnchor: [32, 15]}), keyboard: true, title: pop.replace(/<[^>]+>/g, ' ')}).bindPopup(pop).addTo(layer);
-    if (layers.model) areas.forEach(([k, a]) => { const r = at(k); if (r) mark(a.lat - 0.0065, a.lon, `${arrow(r.dir, 16)}<b>${spd(r.wind)}</b>`, 'model', `<b>${esc(a.name)}</b><br>Model ${spd(r.wind)} ${unit()}, gust ${spd(r.gust)}, from ${deg(r.dir)}T<br>${when(t)}`); });
+    const mark = (lat, lon, html, cls, pop, y = 15) => L.marker([lat, lon], {icon: L.divIcon({className: 'mk ' + cls, html, iconSize: [64, 30], iconAnchor: [32, y]}), keyboard: true, title: pop.replace(/<[^>]+>/g, ' ')}).bindPopup(pop).addTo(layer);
+    if (layers.model) areas.forEach(([k, a]) => { const r = at(k); if (r) mark(a.lat, a.lon, `${arrow(r.dir, 16)}<b>${spd(r.wind)}</b>`, 'model', `<b>${esc(a.name)}</b><br>Model ${spd(r.wind)} ${unit()}, gust ${spd(r.gust)}, from ${deg(r.dir)}T<br>${when(t)}`, -20); });
     if (layers.obs) shown().forEach(s => { const o = s.latest; mark(s.lat, s.lon, o ? `${arrow(o.dir, 16)}<b>${spd(o.wind)}</b>` : '–', 'obs' + (isStale(s) ? ' old' : ''), `<b>${esc(s.name)}</b><br>${o ? `Measured ${spd(o.wind)} ${unit()}, gust ${spd(o.gust)}, from ${deg(o.dir)}T<br>${when(o.t)}${isStale(s) ? ', stale' : ''}` : 'No reading'}<br>BOM station ${s.bom_id}, ${s.height_m} m<br><a href="#history" data-hist="${s.id}">History</a>`); });
-    if (layers.clubs) Object.entries(D.state.clubs).forEach(([k, c]) => mark(c.lat, c.lon, k, 'club', `<b>${esc(c.name)}</b><br>${esc(c.place)}, approximate position`));
+    if (layers.clubs) Object.entries(D.state.clubs).forEach(([k, c]) => mark(c.lat, c.lon, esc(c.short), 'club', `<b>${esc(c.name)}</b><br>${esc(c.place)}, approximate position`));
     if (S.pin) mark(S.pin.lat, S.pin.lon, 'My pin', 'mine', `My planning pin<br>${S.pin.lat.toFixed(3)}, ${S.pin.lon.toFixed(3)}`);
   };
   $('#hr').oninput = e => { hour = +e.target.value; paint(); };
@@ -45,14 +45,17 @@ export async function render(v) {
     const L = await load();
     if (!$('#map')) return;
     const c = D.state.clubs[S.club];
-    map = L.map('map', {scrollWheelZoom: false, minZoom: 10, maxZoom: 16}).setView([(c.lat - 33.835) / 2, 151.25], 13);
+    map = L.map('map', {scrollWheelZoom: false, minZoom: 8, maxZoom: 16});
+    if (D.state.venue === 'sydney') map.setView([(c.lat - 33.835) / 2, 151.25], 13);
+    else map.fitBounds([[c.lat, c.lon], ...shown().slice(0, 3).map(s => [s.lat, s.lon])], {padding: [40, 40], maxZoom: 13});
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
     layer = L.layerGroup().addTo(map);
     map.on('popupopen', e => { const a = e.popup.getElement().querySelector('[data-hist]'); if (a) a.onclick = () => save({hist: {...S.hist, station: a.dataset.hist}}); });
     map.on('click', e => {
       if (!pinning) return;
       const lat = +e.latlng.lat.toFixed(3), lon = +e.latlng.lng.toFixed(3);
-      if (lat < -34.1 || lat > -33.6 || lon < 151 || lon > 151.5) return;
+      const {lat: [a, b], lon: [x, y]} = D.state.box;
+      if (lat < a || lat > b || lon < x || lon > y) return;
       pinning = false; $('#pin').setAttribute('aria-pressed', 'false'); $('#pin').textContent = 'Move my pin';
       save({pin: {lat, lon}, area: 'pin', principal: null}); dispatchEvent(new Event('hrw-area')); paint();
     });

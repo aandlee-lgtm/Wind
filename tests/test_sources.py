@@ -3,10 +3,14 @@ import io
 import json
 import tarfile
 import unittest
+from unittest import mock
 
+from hrw import config
 from hrw.sources import bom, openmeteo
 
 NOW = 1798234000
+SYD = config.venue("sydney")
+BSYC = config.venue("brighton-and-seacliff-yacht-club")
 
 
 def obs_xml(elements, t="2026-12-25T21:10:00+00:00", wmo="94769"):
@@ -28,10 +32,10 @@ def hazard(aac, phase="NEW", kind="MWW"):
 
 class Observations(unittest.TestCase):
     def one(self, els, **k):
-        return bom.parse_obs(obs_xml(els, **k), NOW)[0][0]
+        return bom.parse_obs(obs_xml(els, **k), NOW, SYD["stations"])[0][0]
 
     def test_reading(self):
-        rows, issued = bom.parse_obs(obs_xml([("wind_spd", 9), ("wind_gust_spd", 11), ("wind_dir_deg", 243)]), NOW)
+        rows, issued = bom.parse_obs(obs_xml([("wind_spd", 9), ("wind_gust_spd", 11), ("wind_dir_deg", 243)]), NOW, SYD["stations"])
         self.assertEqual((rows[0]["wind"], rows[0]["gust"], rows[0]["dir"], rows[0]["t"]), (9, 11, 243, 1798233000))
         self.assertEqual(issued, 1798233062)
 
@@ -50,7 +54,7 @@ class Observations(unittest.TestCase):
     def test_empty_future_or_unknown(self):
         for x in (obs_xml([("wind_spd", "")]), obs_xml([("wind_spd", 9)], t="2026-12-27T21:10:00+00:00"), obs_xml([("wind_spd", 9)], wmo="1")):
             with self.assertRaises(ValueError):
-                bom.parse_obs(x, NOW)
+                bom.parse_obs(x, NOW, SYD["stations"])
 
     def test_history_archive(self):
         body = json.dumps(dict(observations=dict(data=[dict(aifstime_utc="20261225210000", wind_spd_kt=7, gust_kt=9, wind_dir_deg=262, press_msl=None, rain_trace="-")]))).encode()
@@ -60,14 +64,14 @@ class Observations(unittest.TestCase):
                 i = tarfile.TarInfo(name)
                 i.size = len(body)
                 t.addfile(i, io.BytesIO(body))
-        rows = bom.parse_history(buf.getvalue(), NOW)
+        rows = bom.parse_history(buf.getvalue(), NOW, SYD["stations"])
         self.assertEqual([(r["station"], r["wind"], r["rain"]) for r in rows], [("94769", 7, None)])
 
 
 class Warnings(unittest.TestCase):
     def test_only_sydney_relevant(self):
-        got = bom.parse_warning("IDN20400.xml", warning_xml(hazard("NSW_MW009") + hazard("NSW_MW001") + hazard("NSW_MW004")))
-        self.assertEqual([w["scopes"] for w in got], [["Harbour"], ["Coastal"]])
+        got = bom.relevant(bom.parse_warning("IDN20400.xml", warning_xml(hazard("NSW_MW009") + hazard("NSW_MW001") + hazard("NSW_MW004"))), SYD)
+        self.assertEqual([w["scopes"] for w in got], [["Local waters"], ["Coastal"]])
 
     def test_cancelled_test_and_irrelevant(self):
         for x in (hazard("NSW_MW004", "CAN"), hazard("NSW_PW005", kind="SHW")):
@@ -75,14 +79,27 @@ class Warnings(unittest.TestCase):
         self.assertEqual(bom.parse_warning("IDN20400.xml", warning_xml(hazard("NSW_MW009"), status="T")), [])
 
     def test_expired_and_upcoming(self):
-        w = bom.parse_warning("IDN20400.xml", warning_xml(hazard("NSW_MW009")))
+        w = bom.relevant(bom.parse_warning("IDN20400.xml", warning_xml(hazard("NSW_MW009"))), SYD)
         self.assertEqual(len(bom.active(w, NOW)), 1)
         self.assertEqual(bom.active(w, NOW + 86400), [])
         self.assertTrue(bom.active(w, 1798221000)[0]["upcoming"])
 
     def test_unstructured_text_is_flagged_not_dropped(self):
-        w = bom.parse_warning("IDN21033.xml", warning_xml("", title="Severe Thunderstorm Warning for Sydney"))
+        w = bom.relevant(bom.parse_warning("IDN21033.xml", warning_xml("", title="Severe Thunderstorm Warning for Sydney")), SYD)
         self.assertEqual(w[0]["scopes"], ["Check area"])
+
+    def test_each_club_sees_only_its_own_area(self):
+        got = bom.parse_warning("IDS20100.xml", warning_xml(hazard("SA_MW011") + hazard("SA_MW006") + hazard("SA_MW001") + hazard("SA_PW001")))
+        self.assertEqual([w["scopes"] for w in bom.relevant(got, BSYC)], [["Local waters"], ["Coastal"], ["District"]])
+        self.assertEqual(bom.relevant(got, SYD), [])
+        text = bom.parse_warning("IDS21033.xml", warning_xml("", title="Severe Thunderstorm Warning for the Adelaide Metropolitan district"))
+        self.assertEqual(bom.relevant(text, BSYC)[0]["scopes"], ["Check area"])
+
+    def test_short_listing_is_an_error_not_an_all_clear(self):
+        ftp = mock.MagicMock()
+        ftp.__enter__.return_value.nlst.return_value = ["IDV60920.xml"]
+        with mock.patch("ftplib.FTP", return_value=ftp), self.assertRaises(ValueError):
+            bom.fetch([], bom.is_warning_file, expect="IDS60920.xml")
 
     def test_unreadable_product_raises(self):
         with self.assertRaises(Exception):
@@ -106,6 +123,12 @@ class Models(unittest.TestCase):
         self.assertNotIn("icon_global", got)
         self.assertEqual(got["gfs_global"][1]["wind"], 11)
         self.assertIsNone(got["gfs_global"][0]["gust"])
+
+    def test_gust_below_mean_dropped(self):
+        p = self.payload()
+        p["hourly"]["wind_gusts_10m_gfs_global"] = [8, 15]
+        got, _ = openmeteo.parse_forecast(p)
+        self.assertEqual([r["gust"] for r in got["gfs_global"]], [None, 15])
 
     def test_wrong_unit_or_empty_rejected(self):
         with self.assertRaises(ValueError):

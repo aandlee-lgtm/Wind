@@ -16,6 +16,10 @@ from hrw.server import serve
 from hrw.service import BadRequest, Service
 
 
+SYD = config.venue("sydney")
+BSYC = "brighton-and-seacliff-yacht-club"
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -52,17 +56,17 @@ class Truthfulness(Base):
 
     def test_stale_station_keeps_value_but_loses_trend(self):
         self.obs(ages=(3600, 5400))
-        st = self.svc.station("94769", self.now)
+        st = self.svc.station(SYD, "94769", self.now)
         self.assertEqual((st["status"], st["latest"]["wind"], st["dynamics"]), ("stale", 12, []))
 
     def test_fresh_fetch_does_not_hide_old_reading(self):
         self.obs(ages=(7200,))
-        self.db.mark("bom_obs", True)
-        self.assertEqual(self.svc.station("94769", self.now)["status"], "stale")
+        self.db.mark("bom_obs:N", True)
+        self.assertEqual(self.svc.station(SYD, "94769", self.now)["status"], "stale")
 
     def test_old_warning_poll_is_not_all_clear(self):
-        self.db.put_doc("warnings", dict(items=[], products=[]), self.now - 3600)
-        self.assertEqual(self.svc.warnings(self.now)["status"], "stale")
+        self.db.put_doc("warnings:N", dict(items=[], products=[]), self.now - 3600)
+        self.assertEqual(self.svc.warnings(SYD, self.now)["status"], "stale")
 
     def test_null_never_overwrites_reading(self):
         self.obs(ages=(300,))
@@ -126,29 +130,92 @@ class Polling(Base):
     def test_failure_is_isolated_and_recovers(self):
         c = Collector(self.db, log=lambda *_: None)
         with mock.patch("hrw.sources.bom.fetch", side_effect=OSError("down")):
-            self.assertFalse(c.poll("bom_warnings"))
-        self.assertEqual(self.svc.warnings(self.now)["status"], "unavailable")
-        self.assertIn("down", self.db.sources()["bom_warnings"]["error"])
+            self.assertFalse(c.poll("bom_warnings:N"))
+        self.assertEqual(self.svc.warnings(SYD, self.now)["status"], "unavailable")
+        self.assertIn("down", self.db.sources()["bom_warnings:N"]["error"])
         with mock.patch("hrw.sources.bom.fetch", return_value={}):
-            self.assertTrue(c.poll("bom_warnings"))
-        self.assertEqual((self.svc.warnings(self.now)["status"], self.db.sources()["bom_warnings"]["fails"]), ("ok", 0))
+            self.assertTrue(c.poll("bom_warnings:N"))
+        self.assertEqual((self.svc.warnings(SYD, self.now)["status"], self.db.sources()["bom_warnings:N"]["fails"]), ("ok", 0))
 
     def test_one_bad_warning_fails_the_poll(self):
         c = Collector(self.db, log=lambda *_: None)
         with mock.patch("hrw.sources.bom.fetch", return_value={"IDN20400.xml": b"broken"}):
-            self.assertFalse(c.poll("bom_warnings"))
+            self.assertFalse(c.poll("bom_warnings:N"))
 
     def test_observation_poll_follows_publication(self):
         c = Collector(self.db)
         for at, lo, hi in ((0, 120, 135), (100, 200, 215), (130, 170, 185), (310, 410, 425), (599, 121, 136)):
             with mock.patch("time.time", return_value=1_800_000_000 // 600 * 600 + at):
-                self.assertTrue(lo <= c.delay("bom_obs", 0) <= hi, at)
+                self.assertTrue(lo <= c.delay("bom_obs:N", 0) <= hi, at)
 
     def test_backoff(self):
         c = Collector(self.db)
-        self.assertLess(c.delay("bom_obs", 1), 60)
-        self.assertGreater(c.delay("bom_obs", 4), 150)
-        self.assertGreater(c.delay("bom_obs", 9), 1500)
+        self.assertLess(c.delay("bom_obs:N", 1), 60)
+        self.assertGreater(c.delay("bom_obs:N", 4), 150)
+        self.assertGreater(c.delay("bom_obs:N", 9), 1500)
+
+
+class Clubs(Base):
+    def test_every_club_is_complete(self):
+        for cid in config.CLUBS:
+            v = config.venue(config.venue_id(cid))
+            self.assertTrue(v["stations"] and v["area"] in v["areas"] and v["relevant"], cid)
+            self.assertIn(v["areas"][v["area"]]["station"], v["stations"], cid)
+            self.assertTrue(all(z is None or z in config.ZONES for z in (v["enclosed"], v["coastal"])), cid)
+
+    def test_seacliff(self):
+        s = self.svc.state(dict(club=BSYC))
+        self.assertEqual((s["tz"], s["waters"], s["club_short"]), ("Australia/Adelaide", "Adelaide Metropolitan Waters", "BSYC"))
+        self.assertEqual(s["stations"][0]["name"], "Adelaide Airport")
+        self.assertNotIn("Fort Denison", json.dumps(s))
+        self.assertEqual((s["warnings"]["status"], s["tide"]["status"]), ("unavailable", "unavailable"))
+        for name in ("forecast", "history", "similar", "verification", "series", "session", "briefing"):
+            json.dumps(getattr(self.svc, name)(dict(club=BSYC)))
+
+    def test_places_never_mix(self):
+        self.db.put_doc("warnings:N", dict(items=[], products=[]), self.now)
+        self.fc()
+        self.assertEqual(self.svc.state(dict(club="RSYS"))["warnings"]["status"], "ok")
+        self.assertEqual(self.svc.state(dict(club=BSYC))["warnings"]["status"], "unavailable")
+        self.assertEqual(self.svc.forecast(dict(club=BSYC))["status"], "unavailable")
+        for q in (dict(club="nope"), dict(club=BSYC, area="central"), dict(club=BSYC, station="94769"), dict(club=BSYC, lat="-33.85", lon="151.2")):
+            with self.assertRaises(BadRequest, msg=q):
+                self.svc.history(q) if "station" in q else self.svc.session(q)
+
+    def test_session_uses_club_time(self):
+        q = dict(date="2026-12-26", start="13:00")
+        a, s = (self.svc.session(dict(q, club=c))["start"] for c in (BSYC, "RSYS"))
+        self.assertEqual(a - s, 1800)
+        self.assertIn("Adelaide time", self.svc.briefing(dict(club=BSYC))["text"])
+
+    def test_modelled_tide_is_labelled(self):
+        import math
+        h0 = self.now // 3600 * 3600
+        sea = [[h0 + i * 3600, round(math.cos(i * 2 * math.pi / 12.4), 2)] for i in range(-24, 100)]
+        self.db.put_doc("marine:" + BSYC, dict(point={}, grid={}, rows=[], sea=sea), self.now)
+        t = self.svc.state(dict(club=BSYC))["tide"]
+        self.assertEqual((t["status"], t["kind"]), ("ok", "modelled"))
+        self.assertTrue(0.9 < t["next_high"]["h"] < 1.1 and t["next_high"]["t"] > self.now)
+        self.assertIn("ocean model", self.svc.briefing(dict(club=BSYC))["text"])
+
+    def test_opening_a_club_starts_only_its_jobs(self):
+        c = Collector(self.db)
+        self.assertEqual({j.split(":")[1] for j in c.jobs()}, {"N", "sydney"})
+        c.open(BSYC)
+        self.assertEqual({j.split(":")[1] for j in c.jobs()}, {"N", "sydney", "S", BSYC})
+        self.assertIn("94146", c.stations("S"))
+        self.assertIn(BSYC, Collector(self.db).venues)  # survives a restart
+
+    def test_club_limit_and_idle(self):
+        c = Collector(self.db)
+        ids = [k for k in config.CLUBS if config.venue_id(k) == k][:config.MAX_VENUES + 5]
+        for i, k in enumerate(ids):
+            with mock.patch("time.time", return_value=self.now + i):
+                c.open(k)
+        self.assertEqual(len(c.venues), config.MAX_VENUES)
+        self.assertTrue("sydney" in c.venues and ids[-1] in c.venues and ids[0] not in c.venues)
+        with mock.patch("time.time", return_value=self.now + 30 * 86400):
+            self.assertEqual([v["id"] for v in c.active()], ["sydney"])
 
 
 class Http(Base):
@@ -169,6 +236,8 @@ class Http(Base):
     def test_routes(self):
         self.assertEqual(self.get("/api/state")[0], 200)
         self.assertEqual(self.get("/api/state?area=x")[0], 400)
+        self.assertEqual(self.get("/api/state?club=x")[0], 400)
+        self.assertGreater(len(json.loads(self.get("/api/clubs")[1])["clubs"]), 200)
         for p in ("/api/nope", "/api/custom_forecast", "/../hrw/config.py", "/data/hrw.sqlite3", "/%2e%2e/README.md"):
             self.assertEqual(self.get(p)[0], 404, p)
         code, body, h = self.get("/")

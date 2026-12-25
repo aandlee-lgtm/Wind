@@ -1,6 +1,8 @@
 # Harbour Race Weather
 
-A live wind, forecast and tide instrument for sailing on Sydney Harbour, for people leaving from Kirribilli (RSYS) or Rushcutters Bay (CYCA). Independent: neither club endorses it.
+A live wind, forecast and tide instrument for sailing from 230 Australian clubs. Tap the club button and type a name, suburb or initials: the stations, BOM forecast, warnings, models, tide and clock all follow. Independent: no club endorses it.
+
+Sydney Harbour is set up by hand with four sailing areas and official tide predictions. Other clubs use the nearest BOM stations, BOM's zones for those waters, and an ocean-model tide marked as approximate. The list is built by `tools/build_clubs.py`; add a missing club to OpenStreetMap or to `KEEP` in that file.
 
 **Planning aid only.** It is not a navigation instrument or a safety clearance. Check official warnings, marine notices and race instructions.
 
@@ -51,7 +53,7 @@ python3 -m unittest discover -s tests -t .
 ```
 
 ```bash
-python3 -m tools.verify_live
+python3 -m tools.verify_live brighton-and-seacliff-yacht-club
 ```
 
 The first uses synthetic data only. The second checks every real source from the machine it runs on: run it on the server after deploying.

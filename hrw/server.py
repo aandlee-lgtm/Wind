@@ -15,7 +15,7 @@ CSP = ("default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self
        "img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://unpkg.com https://tile.openstreetmap.org; "
        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 TYPES = {".webmanifest": "application/manifest+json", ".js": "text/javascript", ".svg": "image/svg+xml"}
-GETS = ("state", "series", "forecast", "session", "briefing", "history", "similar", "verification")
+GETS = ("clubs", "state", "series", "forecast", "session", "briefing", "history", "similar", "verification")
 
 
 def make_handler(service):
@@ -66,7 +66,7 @@ def make_handler(service):
                     if self.command == "POST":
                         if name != "refresh":
                             return self.json(404, dict(error="not found"))
-                        return self.json(200, dict(asked=service.collector.refresh() if service.collector else []))
+                        return self.json(200, dict(asked=service.collector.refresh(service.venue(dict(parse_qsl(u.query)))["state"]) if service.collector else []))
                     if name not in GETS:
                         return self.json(404, dict(error="not found"))
                     return self.json(200, getattr(service, name)(dict(parse_qsl(u.query))))

@@ -79,17 +79,17 @@ def change(samples, minutes):
     return out
 
 
-def to_utc(date_s, time_s):
-    """Sydney wall time -> UTC epoch. Rejects times skipped when daylight saving starts."""
-    local = datetime.strptime(date_s + " " + time_s, "%Y-%m-%d %H:%M").replace(tzinfo=SYDNEY)
+def to_utc(date_s, time_s, tz=SYDNEY):
+    """Local wall time -> UTC epoch. Rejects times skipped when daylight saving starts."""
+    local = datetime.strptime(date_s + " " + time_s, "%Y-%m-%d %H:%M").replace(tzinfo=tz)
     utc = local.astimezone(timezone.utc)
-    if utc.astimezone(SYDNEY).replace(tzinfo=None) != local.replace(tzinfo=None):
-        raise ValueError("%s %s does not exist in Sydney (daylight saving starts)" % (date_s, time_s))
+    if utc.astimezone(tz).replace(tzinfo=None) != local.replace(tzinfo=None):
+        raise ValueError("%s %s does not exist here (daylight saving starts)" % (date_s, time_s))
     return int(utc.timestamp())
 
 
-def local(t):
-    return datetime.fromtimestamp(t, SYDNEY)
+def local(t, tz=SYDNEY):
+    return datetime.fromtimestamp(t, tz)
 
 
 def session(rows, start, end):
@@ -180,10 +180,10 @@ def onset(samples, day_start, now, lo=20, hi=80, min_kt=8, persist_min=60, cover
     return out
 
 
-def onset_summary(days):
+def onset_summary(days, tz=SYDNEY):
     """Median and range, only when at least five adequately sampled days showed an onset."""
     done = [d for d in days if d["status"] in ("onset", "no onset", "already in sector")]
-    mins = [local(d["onset"]).hour * 60 + local(d["onset"]).minute for d in days if d["status"] == "onset"]
+    mins = [local(d["onset"], tz).hour * 60 + local(d["onset"], tz).minute for d in days if d["status"] == "onset"]
     out = dict(adequate=len(done), total=len(days), onsets=len(mins), median=None, range=None)
     if len(mins) >= 5:
         out.update(median=median(mins), range=[min(mins), max(mins)])
@@ -228,11 +228,27 @@ def classify_tides(raw):
     return out
 
 
-def day_start(t):
-    d = local(t)
+def day_start(t, tz=SYDNEY):
+    d = local(t, tz)
     return int(d.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
 
 
-def next_day(t0):
-    d = local(t0) + timedelta(days=1)
+def next_day(t0, tz=SYDNEY):
+    d = local(t0, tz) + timedelta(days=1)
     return int(d.replace(hour=0, minute=0).timestamp())
+
+
+def extrema(curve, least=0.1):
+    """Highs and lows of a modelled hourly sea-level curve [(t, h)]. Wiggles smaller than `least` metres are dropped."""
+    out = []
+    for (_, a), (t, b), (_, c) in zip(curve, curve[1:], curve[2:]):
+        if (b > a and b >= c) or (b < a and b <= c):
+            bend = a - 2 * b + c
+            x = 0.5 * (a - c) / bend if bend else 0
+            out.append((b, dict(t=int(t + x * 3600), h=round(b - 0.25 * (a - c) * x, 2), type="high" if b > a else "low")))
+    while len(out) > 1:
+        i = min(range(len(out) - 1), key=lambda i: abs(out[i][0] - out[i + 1][0]))
+        if abs(out[i][0] - out[i + 1][0]) >= least:
+            break
+        del out[i:i + 2]
+    return [e for _, e in out]

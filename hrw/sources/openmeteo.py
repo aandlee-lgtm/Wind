@@ -37,11 +37,11 @@ def runs(now):
     return out
 
 
-def fetch_forecast(points):
+def fetch_forecast(points, cell="land"):
     data = get(config.OM_FORECAST, dict(
         latitude=",".join(str(p["lat"]) for p in points), longitude=",".join(str(p["lon"]) for p in points),
         hourly=",".join(config.FC_VARS), daily="sunrise,sunset", models=",".join(config.MODELS), wind_speed_unit="kn",
-        timezone="UTC", past_hours=6, forecast_hours=168))
+        timezone="UTC", past_hours=6, forecast_hours=168, cell_selection=cell))
     return data if isinstance(data, list) else [data]
 
 
@@ -55,6 +55,9 @@ def parse_forecast(d):
         cols = {short: d["hourly"].get(var + "_" + model) or [None] * len(times) for var, short in RENAME.items()}
         rows = [dict({k: v[i] for k, v in cols.items()}, t=t) for i, t in enumerate(times)]
         rows = [r for r in rows if r["wind"] is not None]
+        for r in rows:  # some models take gust and mean from different grids, which can disagree
+            if r["gust"] is not None and r["gust"] < r["wind"]:
+                r["gust"] = None
         if rows:
             out[model] = rows
     if not out:
@@ -64,14 +67,15 @@ def parse_forecast(d):
     return out, sun
 
 
-def fetch_marine():
-    o = config.OFFSHORE
-    d = get(config.OM_MARINE, dict(latitude=o["lat"], longitude=o["lon"], timezone="UTC", forecast_days=7,
-            hourly="wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction"))
+def fetch_marine(point, sea_level=False):
+    hourly = "wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction"
+    d = get(config.OM_MARINE, dict(latitude=point["lat"], longitude=point["lon"], timezone="UTC", past_days=1, forecast_days=8,
+                                   hourly=hourly + (",sea_level_height_msl" if sea_level else "")))
     h = d["hourly"]
     rows = [dict(t=utc(t), hs=h["wave_height"][i], tp=h["wave_period"][i], dir=h["wave_direction"][i], swell=h["swell_wave_height"][i],
                  swell_tp=h["swell_wave_period"][i], swell_dir=h["swell_wave_direction"][i]) for i, t in enumerate(h["time"])]
     rows = [r for r in rows if r["hs"] is not None]
-    if not rows:
-        raise ValueError("no wave data")
-    return dict(point=o, grid=dict(lat=d["latitude"], lon=d["longitude"]), rows=rows)
+    sea = [[utc(t), v] for t, v in zip(h["time"], h.get("sea_level_height_msl") or []) if v is not None]
+    if not rows and not sea:
+        raise ValueError("no wave or sea-level data here")
+    return dict(point=point, grid=dict(lat=d["latitude"], lon=d["longitude"]), rows=rows, sea=sea)

@@ -4,14 +4,14 @@ Checked from a Sydney connection on 26 December 2026.
 
 | Provider | What | Kind | Access | Refresh | Units, time, datum | Terms | Status | If it fails |
 |---|---|---|---|---|---|---|---|---|
-| BOM `IDN60920` | Wind, gust, direction; temperature, pressure and rain at some stations | Observed, 10-min mean | Anonymous FTP, XML | Every 10 min, polled 2 and 5 min after | kt, UTC | Personal or in-house use | Live | Last reading, marked stale after 30 min |
-| BOM `IDN60910` | 72 hours of the above | Observed | Anonymous FTP, tgz | Polled every 12 h | kt, UTC | As above | Live | History has gaps |
-| BOM `IDN2*` | Warnings for Sydney waters, metropolitan area or state | Official | Anonymous FTP, XML | Polled every 5 min | UTC | As above | Live | "Warning status unknown", never all clear |
-| BOM `IDN11013`, `IDN11001` | Enclosed and coastal waters forecasts | Official, written | Anonymous FTP, XML | Polled every 15 min | Text, UTC | As above | Live | Link to BOM |
+| BOM `ID?60920`, one per state | Wind, gust, direction; temperature, pressure and rain at some stations | Observed, 10-min mean | Anonymous FTP, XML | Every 10 min, polled 2 and 5 min after | kt, UTC | Personal or in-house use | Live | Last reading, marked stale after 30 min |
+| BOM `ID?60910`, one per state | 72 hours of the above | Observed | Anonymous FTP, tgz | Polled every 12 h | kt, UTC | As above | Live | History has gaps |
+| BOM `ID?2*` | Warnings for the club's waters, district or state | Official | Anonymous FTP, XML | Polled every 5 min | UTC | As above | Live | "Warning status unknown", never all clear |
+| BOM marine forecasts, listed per zone in `hrw/clubs.json` | Local and coastal waters forecasts | Official, written | Anonymous FTP, XML | Polled every 15 min | Text, UTC | As above | Live | Link to BOM |
 | Open-Meteo | ECMWF IFS, NOAA GFS, DWD ICON, UK Met Office | Modelled, hourly | HTTPS JSON | Runs every 6 h, polled every 30 min | kt, UTC | CC BY 4.0; free tier non-commercial | Live | Last forecast, marked stale after 2 h |
-| Open-Meteo Marine | Offshore wave and swell | Modelled | HTTPS JSON | Polled hourly | m, s, UTC | As above | Live | Hidden |
+| Open-Meteo Marine | Wave and swell; outside Sydney, sea level for approximate tide times | Modelled, never labelled official. Heights are from mean sea level, not chart datum | HTTPS JSON | Polled hourly | m, s, UTC | As above | Live | Hidden |
 | Transport for NSW tide tables | Fort Denison highs and lows | Predicted | Owner downloads the PDF | Yearly | m above Fort Denison gauge zero, about LAT; Sydney time | Reproduction needs written permission | Imported to Jun 2027 | Link to tables |
-| OpenStreetMap | Base map | | Tiles | | | ODbL, tile usage policy | Live | Table of readings |
+| OpenStreetMap | Base map, club names and positions | | Tiles | | | ODbL, tile usage policy | Live | Table of readings |
 
 ## Before you make this public
 
@@ -21,12 +21,14 @@ Checked from a Sydney connection on 26 December 2026.
 
 BOM's website blocks automated requests and asks scrapers to stop. This app does not request its pages; it only links to them.
 
+BOM's zone and district boundaries come from its public spatial folder (`IDM00001`, `IDM00003`). A state's files are fetched only while someone uses a club there: 14 days after the last visit it stops, and at most 12 places are collected at once.
+
 ## Not connected
 
 | Wanted | Why not | What would unlock it |
 |---|---|---|
 | Port Authority wind, measured tide, entrance waves, current | The site says sensor data is available for purchase | A data agreement with the Port Authority of NSW |
-| RSYS or CYCA station wind | No authorised feed identified; clubs not contacted | A station owner's API token and consent |
+| Club station wind | No authorised feed identified; clubs not contacted | A station owner's API token and consent |
 | BOM ACCESS model | Open-Meteo returns no current values | A Registered User feed |
 | Radar in the map | Covered by the same BOM terms; the app links to BOM radar | Registered User access |
 | Lightning | No free authorised feed found | A commercial provider |
