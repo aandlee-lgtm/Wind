@@ -347,7 +347,7 @@ class Service:
         return dict(now=now, start=start, end=end, area=area, station=sid, primary=primary, summaries=sums, blend=middle, skill=skill,
                     expect=self.expect(v, area, sid, by_model, blend, start, end, day0, now, bool(q.get("lat")), weights, (official.get(zone) or {}).get("periods") or []), flags=flags, limits=limits,
                     agreement=calc.agreement(by_model, start, end), windows=windows, observed=obs, sun=sun,
-                    tide=self.tide(v, now, start - 8 * HOUR, end + 8 * HOUR), waves=waves, warnings=warn, official=official, zone_key=zone,
+                    tide=self.tide(v, now, start - 15 * HOUR, end + 15 * HOUR), waves=waves, warnings=warn, official=official, zone_key=zone,
                     custom=bool(q.get("lat")))
 
     def expect(self, v, area, sid, by_model, blend, start, end, day0, now, custom, weights, periods):

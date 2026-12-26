@@ -22,11 +22,13 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 - Independent check: at 08:10 the Port Authority page read 6.7 kt gusting 10.0 from 261° at Fort Denison, and 8.7 kt gusting 11.0 from 244° at Wedding Cake West. BOM's feed gave 7, 10 and 261°, and 9, 11 and 243°.
 - Tide import: 1,411 events over 365 days with no missing day, and highs and lows alternating throughout, including both daylight-saving changes. Values were not compared with a second publication.
 - Browser, 390 and 1440 px: no page overflow or console errors in any view; visible buttons and menus at least 43 px high. Club, area, day, start time, duration and limits change the results. Keyboard chart reading, data table, dark mode, custom-pin forecast and rejection of bad input work.
+- Press and hold was tested with simulated touches, sliding with a mouse, both in Chromium. Hour, day, model and station panels, every tile, Back and Close work.
 - Offline: with the server stopped, the last readings load with an offline notice. Ages keep counting, and readings and warnings become stale or unknown.
 - Series colours pass a colour-blind separation check in light and dark.
 
 ## Not tested
 
+- Press and hold, sliding and swipe-to-close on a real touch screen.
 - Real phones, Safari, Firefox, tablet width, screen readers and a throttled network.
 - Sunlight mode in actual sunlight.
 - Long-term running on Fly.io. On 26 December 2026 all sources were reachable from Singapore.

@@ -39,6 +39,10 @@ export const vmean = ds => { const v = ds.filter(d => d != null); let x = 0, y =
 export const arrow = (d, size = 14) => d == null ? '' : `<svg class="arr" width="${size}" height="${size}" viewBox="-8 -8 16 16" aria-hidden="true"><path transform="rotate(${d + 180})" d="M0-7 4.5 6 0 3-4.5 6z"/></svg>`;
 export const km = (a, b) => { const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371; };
 
+// Wind strength bands, knots, and the colour of each.
+export const BINS = [5, 10, 15, 20, 25];
+export const strength = w => BINS.filter(b => w >= b).length;
+export const tint = i => `var(--q${i})`;
 export const color = id => `var(--s${(D.state?.stations.findIndex(s => s.id === id) ?? 0) + 1})`;
 export const modelName = k => k === 'blend' ? 'Weighted blend' : D.state?.models[k];
 export const station = id => D.state?.stations.find(s => s.id === id);

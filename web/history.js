@@ -1,7 +1,7 @@
-import {S, D, save, api, $, $$, esc, hm, dayName, dow, when, now, unit, conv, spd, point, deg, arrow, vmean, station, areaName} from './core.js';
+import {BINS, strength, tint, S, D, save, api, $, $$, esc, hm, dayName, dow, when, now, unit, conv, spd, point, deg, arrow, vmean, station, areaName} from './core.js';
 import {chart} from './charts.js';
 
-const BINS = [5, 10, 15, 20, 25], bin = w => BINS.filter(b => w >= b).length, TINT = i => `var(--q${i})`;
+const bin = strength, TINT = tint;
 const binNames = () => ['0', ...BINS].map((b, i) => i < 5 ? `${spd(+b)}–${spd(BINS[i])}` : `${spd(25)}+`);
 let seq = 0;
 

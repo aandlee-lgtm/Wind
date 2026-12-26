@@ -1,5 +1,6 @@
 import {S, D, save, $, $$, esc, hm, when, span, ago, unit, conv, spd, signed, point, deg, arrow, km, color, station, isStale, principal, now, delta, nearestArea} from './core.js';
 import {chart, legend, compass} from './charts.js';
+import {press, sheet, stationPage} from './look.js';
 
 export const shown = () => D.state.stations.filter(s => !S.hidden.includes(s.id));
 const trends = s => s && !isStale(s) ? s.dynamics : [];
@@ -34,14 +35,14 @@ export function remember() {
 
 function stations() {
   const club = D.state.clubs[S.club], me = principal();
-  return `<h2>Stations <small>measured, km from ${esc(D.state.club_short)}</small></h2><div class="scroll"><table class="st"><thead><tr><th>Station</th><th>Mean</th><th>Gust</th><th>From</th><th>~30 min</th><th>Age</th></tr></thead><tbody>${shown().map(s => {
+  return `<h2>Stations <small>km from ${esc(D.state.club_short)}. Hold one for detail</small></h2><div class="scroll"><table class="st"><thead><tr><th>Station</th><th>Mean</th><th>Gust</th><th>From</th><th>~30 min</th><th>Age</th></tr></thead><tbody>${shown().map(s => {
     const o = s.latest, t = trends(s).find(c => c.minutes === 30);
     return `<tr data-stale="${o?.t || 0}" class="${s.id === me ? 'on' : ''}"><th><button type="button" data-st="${s.id}" aria-pressed="${s.id === me}"><i style="background:${color(s.id)}"></i>${esc(s.short)}<small>${km(club, s).toFixed(1)} km${s.height_m >= 40 ? `, ${s.height_m} m high` : ''}</small></button></th>
       ${o ? `<td><b>${spd(o.wind)}</b></td><td>${spd(o.gust)}</td><td>${o.dir == null ? '–' : `${arrow(o.dir)} ${point(o.dir)} <small>${deg(o.dir)}</small>`}</td><td>${change(t, 'wind')} <small>${t?.shift == null ? '' : signed(t.shift) + '°'}</small></td><td>${brief(now() - o.t)}</td>` : '<td colspan="5">No reading held</td>'}</tr>`; }).join('')}</tbody></table></div>${D.offline ? '' : D.state.summary.map(x => `<p class="since">${esc(x)}</p>`).join('')}`;
 }
 
-function dynamics() {
-  const s = station(principal()), d = trends(s);
+export function dynamics(id = principal()) {
+  const s = station(id), d = trends(s);
   if (!d.length) return '<h2>Wind change</h2><p class="empty">Needs a current reading</p>';
   const row = (n, f) => `<tr><th>${n}</th>${d.map(c => `<td>${c.ok ? f(c) : '–'}</td>`).join('')}</tr>`;
   return `<h2>Wind change <small>${esc(s.short)}</small></h2><table class="num"><thead><tr><th></th>${d.map(c => `<th>${c.ok ? c.elapsed_min : c.minutes} min</th>`).join('')}</tr></thead><tbody>
@@ -93,15 +94,15 @@ function extras() {
   return `<h2>Weather <small>${esc(D.state.weather.station)} unless marked model</small></h2><dl class="key grid">${out.join('') || '<p class="empty">No current readings</p>'}</dl>`;
 }
 
-export function windChart(el, hours) {
-  const x1 = now() + 300, x0 = x1 - hours * 3600, me = principal(), list = [me, ...(S.compare ? shown().map(s => s.id).filter(i => i !== me) : [])], ser = D.series?.stations || {};
+export function windChart(el, hours, me = principal(), compare = S.compare) {
+  const x1 = now() + 300, x0 = x1 - hours * 3600, list = [me, ...(compare ? shown().map(s => s.id).filter(i => i !== me) : [])], ser = D.series?.stations || {};
   const P = (id, k) => (ser[id] || []).map(r => [r.t, k === 'dir' ? r.dir : r[k] == null ? null : conv(r[k])]), n = id => station(id).short;
   const wind = [];
-  if (!S.compare) wind.push({name: 'Gust', color: 'var(--gust)', pts: P(me, 'gust'), dash: '5 4', w: 1.75});
-  list.forEach(id => wind.push({name: S.compare ? n(id) : 'Mean', color: color(id), pts: P(id, 'wind')}));
+  if (!compare) wind.push({name: 'Gust', color: 'var(--gust)', pts: P(me, 'gust'), dash: '5 4', w: 1.75});
+  list.forEach(id => wind.push({name: compare ? n(id) : 'Mean', color: color(id), pts: P(id, 'wind')}));
   chart(el, {x0, x1, label: `Wind over the last ${hours} hours`, panels: [
     {title: `Wind, ${unit()}`, h: 130, floor: conv(12), series: wind, fmt: v => S.unit === 'ms' ? v.toFixed(1) : Math.round(v), unit: unit()},
-    {title: 'Direction, from', h: 86, dir: true, fmt: v => `${point(v)} ${deg(v)}`, series: list.map(id => ({name: S.compare ? n(id) + ' ' : 'From', color: color(id), pts: P(id, 'dir'), kind: 'dots'}))}]});
+    {title: 'Direction, from', h: 86, dir: true, fmt: v => `${point(v)} ${deg(v)}`, series: list.map(id => ({name: compare ? n(id) + ' ' : 'From', color: color(id), pts: P(id, 'dir'), kind: 'dots'}))}]});
 }
 
 export function render(v) {
@@ -115,6 +116,7 @@ export function render(v) {
   const n = now();
   if (D.state.tide.status === 'ok') chart($('#td'), {x0: n - 6 * 3600, x1: n + 24 * 3600, label: 'Predicted high and low tides', panels: [tidePanel(D.state.tide)]});
   $$('[data-st]', v).forEach(b => b.onclick = () => { save({principal: b.dataset.st}); render(v); });
+  press($('.stations', v), '[data-st]', b => sheet(stationPage(b.dataset.st, id => { save({principal: id}); render(v); })));
   $$('[data-h]', v).forEach(b => b.onclick = () => { save({hours: +b.dataset.h}); render(v); $(`[data-h="${b.dataset.h}"]`, v).focus(); });
   $('#cmp').onclick = () => { save({compare: !S.compare}); render(v); $('#cmp').focus(); };
 }

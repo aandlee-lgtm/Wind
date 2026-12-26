@@ -30,11 +30,13 @@ Restart the app. The importer refuses a table with missing days or highs and low
 
 | View | Answers |
 |---|---|
-| Forecast | Opens first. Pick a day, start time and duration for what to expect: wind, shifts, how far the models agree, where BOM's forecaster differs, how the nearest station compares, what has changed, tide, BOM's written forecast, your own limits and a copyable briefing |
-| Models | Every value from every model, hour by hour: wind, gust, direction, rain, temperature, pressure, UV and visibility, with the weighted blend, the range, and each model's accuracy at nearby stations |
+| Forecast | Opens first. The day in one picture: wind, gusts, direction, tide and your time on the water, which you slide to change. Tiles answer one question each, marked when worth a second look, and open the detail |
+| Models | Every value from every model, hour by hour: wind, gust, direction, rain, temperature, pressure, UV and visibility, with the weighted blend, the range, and each model's accuracy at nearby stations. Deeper colour is stronger wind |
 | Live | What the wind is doing now, where, how it is changing, tide and weather |
 | Map | Measured and forecast wind in place, a time slider, your own pin |
 | History | Hourly heatmap, time-of-day curves, wind rose, sea-breeze arrival, model error |
+
+**Tap** for a quick look. **Press and hold** (or right-click) an hour, day, model or station for everything about it. With a keyboard, Enter on an hour opens the same panel.
 
 ## How it works
 
