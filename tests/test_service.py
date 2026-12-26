@@ -108,6 +108,35 @@ class Planning(Base):
         self.assertEqual(f["middle"][0]["n"], len(config.MODELS))
         self.assertTrue(f["afternoons"])
 
+    def test_expectation_compares_live_and_earlier_forecasts(self):
+        d = calc.local(self.now).strftime("%Y-%m-%d")
+        q = dict(date=d, start=calc.local(self.now).strftime("%H:%M"), minutes="180")
+        self.obs(ages=(300,), wind=15)
+        self.fc(fetched=self.now - 6 * 3600, wind=6)
+        self.fc(wind=10)
+        e = self.svc.session(q)["expect"]
+        self.assertEqual((e["live"]["wind"], e["moved"]["wind"], e["moved"]["models"]), (15, 4, 4))
+        self.assertIsNone(self.svc.session(dict(q, date=calc.local(self.now + 86400).strftime("%Y-%m-%d"), start="23:00"))["expect"]["live"])
+        self.assertEqual(self.svc.session(q)["primary"], "middle")
+
+    def test_stale_reading_is_not_compared_with_the_forecast(self):
+        self.obs(ages=(3600,))
+        self.fc()
+        r = self.svc.session(dict(date=calc.local(self.now).strftime("%Y-%m-%d"), start=calc.local(self.now).strftime("%H:%M")))
+        self.assertIsNone(r["expect"]["live"])
+        self.assertIsNone(r["expect"]["moved"])
+
+    def test_bom_and_models_disagreeing_is_called_out(self):
+        self.fc(wind=6)
+        t = self.now // 3600 * 3600
+        start = calc.local(t + 7200)
+        q = dict(date=start.strftime("%Y-%m-%d"), start=start.strftime("%H:%M"), minutes="120")
+        for winds, want in (("Northeasterly 15 to 20 knots.", 20), ("Northeasterly 8 to 10 knots.", None), ("Winds easing.", None)):
+            period = dict(start=t, end=t + 12 * 3600, winds=winds, weather="", seas=None, swell=None, caution=None)
+            self.db.put_doc("official:" + SYD["enclosed"], dict(area="Sydney", issued=t, periods=[period]), self.now)
+            got = self.svc.session(q)["expect"]["bom"]
+            self.assertEqual(got and got["top"], want)
+
     def test_no_middle_when_models_are_missing(self):
         t = self.now // 3600 * 3600
         for m in list(config.MODELS)[:2]:

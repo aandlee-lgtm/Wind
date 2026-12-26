@@ -1,5 +1,6 @@
 """Pure calculations. Times are UTC epoch seconds; directions are degrees true, FROM."""
 import math
+import re
 from datetime import datetime, timedelta, timezone
 from statistics import median
 
@@ -136,8 +137,8 @@ def agreement(by_model, start, end):
 
 
 def blend(by_model, least=3):
-    """Middle of the models hour by hour: median mean and gust, wind-weighted mean direction, and the range.
-    Hours with fewer than `least` models are left out, never filled."""
+    """Middle of the models hour by hour: median of each value, wind-weighted mean direction, and the wind range.
+    Hours with fewer than `least` models are left out, never filled, and so is any value fewer than `least` supply."""
     times = {}
     for rows in by_model.values():
         for r in rows:
@@ -147,10 +148,66 @@ def blend(by_model, least=3):
     for t, rs in sorted(times.items()):
         if len(rs) < least:
             continue
-        ws, gs, ds = [r["wind"] for r in rs], [r["gust"] for r in rs if r.get("gust") is not None], [r for r in rs if r.get("dir") is not None]
-        out.append(dict(t=t, n=len(rs), wind=median(ws), gust=median(gs) if len(gs) >= least else None,
+        ws, ds = [r["wind"] for r in rs], [r for r in rs if r.get("dir") is not None]
+        mid = {}
+        for k in ("gust", "pop", "rain", "pres", "temp", "uv", "vis"):
+            have = [r[k] for r in rs if r.get(k) is not None]
+            mid[k] = median(have) if len(have) >= least else None
+        out.append(dict(mid, t=t, n=len(rs), wind=median(ws),
                         dir=vector_mean([r["dir"] for r in ds], [r["wind"] for r in ds]) if ds else None, lo=min(ws), hi=max(ws)))
     return out
+
+
+def swing(rows, within=3 * 3600, least=30):
+    """Biggest direction change inside `within` seconds, from hours with enough wind to trust. None if under `least` degrees."""
+    ok = [r for r in rows if r.get("dir") is not None and r["wind"] >= LIGHT_KT]
+    best = None
+    for i, a in enumerate(ok):
+        for b in ok[i + 1:]:
+            if b["t"] - a["t"] > within:
+                break
+            d = delta(a["dir"], b["dir"])
+            # Ties go to the shorter, earlier change, so the time given is when the shift really happens.
+            if abs(d) >= least and (best is None or abs(d) > abs(best["deg"]) + 2):
+                best = dict(t0=a["t"], t1=b["t"], deg=d, from_dir=a["dir"], to_dir=b["dir"])
+    return best
+
+
+def window_facts(middle, by_model, start, end):
+    """What the models' middle does across a window, how far apart the models are, and who stands out."""
+    rows = [r for r in middle if start <= r["t"] <= end]
+    if not rows:
+        return None
+    peak = max(rows, key=lambda r: r["wind"])
+    out = dict(first=rows[0]["wind"], last=rows[-1]["wind"], peak=peak["wind"], peak_t=peak["t"], lo=min(r["lo"] for r in rows),
+               hi=max(r["hi"] for r in rows), gap=median(r["hi"] - r["lo"] for r in rows), models=min(r["n"] for r in rows), apart=[])
+    for m, rs in by_model.items():
+        own = {r["t"]: r["wind"] for r in rs if r.get("wind") is not None}
+        others = {k: v for k, v in by_model.items() if k != m}
+        rest = {}
+        for r in (r for v in others.values() for r in v):
+            if r.get("wind") is not None and r["t"] in own and start <= r["t"] <= end:
+                rest.setdefault(r["t"], []).append(r["wind"])
+        diffs = [own[t] - median(ws) for t, ws in rest.items() if len(ws) >= 2]
+        if diffs and abs(median(diffs)) >= 4:
+            out["apart"].append(dict(model=m, diff=median(diffs)))
+    return out
+
+
+def top_knots(text):
+    """Strongest wind named in a BOM sentence such as "15 to 20 knots ... 20 to 30 knots", or None."""
+    found = [int(b or a) for a, b in re.findall(r"(\d+)(?:\s*(?:to|-|/)\s*(\d+))?\s*knots", text or "", re.I)]
+    return max(found) if found else None
+
+
+def moved(old, new, start, end):
+    """Average change in the middle between two issues, over hours both cover. None without at least two."""
+    before = {r["t"]: r for r in old}
+    pairs = [(before[r["t"]], r) for r in new if start <= r["t"] <= end and r["t"] in before]
+    if len(pairs) < 2:
+        return None
+    a, b = (vector_mean([p[i]["dir"] for p in pairs], [p[i]["wind"] for p in pairs]) for i in (0, 1))
+    return dict(wind=sum(n["wind"] - o["wind"] for o, n in pairs) / len(pairs), turn=delta(a, b) if None not in (a, b) else None)
 
 
 def afternoons(rows, tz, now, first=12, last=18):

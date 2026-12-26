@@ -1,13 +1,14 @@
 import {S, D, save, api, $, $$, esc, hms, zone, when, span, now, where, nearestArea, adopt, say} from './core.js';
 import * as nowV from './now.js';
-import * as plan from './plan.js';
+import * as forecast from './forecast.js';
+import * as models from './models.js';
 import * as map from './map.js';
 import * as history from './history.js';
 import {open} from './settings.js';
 import {pick} from './clubs.js';
 
-const VIEWS = {now: ['Now', nowV], plan: ['Plan', plan], map: ['Map', map], history: ['History', history]};
-const view = () => VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'now';
+const VIEWS = {forecast: ['Forecast', forecast], models: ['Models', models], now: ['Live', nowV], map: ['Map', map], history: ['History', history]};
+const view = () => VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'forecast';
 let shownView = null, timer, openWarn = false, round = 0, eager = 0;
 
 function chrome() {
@@ -54,13 +55,17 @@ async function load(quiet) {
   if (f.value) D.forecast = f.value;
   const bar = $('#offline');
   if (s.reason?.message === 'unknown club' && S.club !== 'RSYS') { save({club: 'RSYS'}); return load(); }
-  if (s.value) { D.state = s.value; adopt(s.value); } else D.offline = true;
+  if (s.value) {
+    D.state = s.value; adopt(s.value);
+    // The saved area did not belong to this club. adopt() has corrected it, so ask again.
+    if (f.reason?.status === 400) { try { const again = await api('forecast', where()); if (mine === round) D.forecast = again; } catch { /* shown as unavailable */ } if (mine !== round) return; }
+  } else D.offline = true;
   bar.hidden = !D.offline;
   if (D.offline) bar.textContent = D.state ? `Offline. Showing readings saved ${when(D.state.now)}.` : 'Cannot reach the server and nothing is saved on this device yet.';
   if (D.state) {
     chrome();
     // A background poll must not wipe a form being edited or an open table; those views reload on demand.
-    if (!quiet || view() === 'now' && !$('#view details[open]') && !$('#view').contains(document.activeElement)) draw(); else { warnings(); ages(); }
+    if (!quiet || view() === 'now' && !$('#view details[open]') && !$('#view').contains(document.activeElement)) draw(); else { warnings(); ages(); VIEWS[view()][1].refresh?.($('#view')); }
   } else $('#view').innerHTML = '<p class="empty">No readings available. <a href="https://www.bom.gov.au/" rel="noopener">BOM website</a></p>';
   // A club opened for the first time fills in over a few seconds, so look again soon.
   const filling = !D.offline && D.state?.sources.some(x => x.state === 'waiting' || x.id === 'models' && x.state === 'ok' && D.forecast?.status === 'unavailable') && ++eager < 25;

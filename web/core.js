@@ -1,9 +1,9 @@
 // Shared state, formatting and fetching.
-const DEFAULTS = {club: 'RSYS', recent: [], venue: 'sydney', tz: 'Australia/Sydney', area: null, profile: 'dinghy', unit: 'kn', theme: 'auto', model: 'ecmwf_ifs', hours: 3, principal: null, pin: null,
+const DEFAULTS = {club: 'RSYS', recent: [], venue: 'sydney', tz: 'Australia/Sydney', area: null, profile: 'dinghy', unit: 'kn', theme: 'auto', model: 'middle', value: 'wind', hours: 3, principal: null, pin: null,
   hidden: [], poll: 60, limits: {}, plan: {start: '13:00', minutes: 180}, hist: {station: null, days: 3, lo: null, hi: null, min_kt: 8, persist: 60}};
 export const S = {...DEFAULTS};
 try { Object.assign(S, JSON.parse(localStorage.hrw || '{}')); } catch { /* defaults apply */ }
-if (S.model === 'ecmwf_ifs025') S.model = 'ecmwf_ifs';  // same centre, finer grid
+if (S.v !== 3) Object.assign(S, {v: 3, model: 'middle'});  // the middle replaced a single model as the main forecast
 export const save = patch => { Object.assign(S, patch); try { localStorage.hrw = JSON.stringify(S); } catch { /* private mode */ } };
 export const D = {state: null, series: null, forecast: null, offline: false, skew: 0};
 
@@ -40,6 +40,7 @@ export const arrow = (d, size = 14) => d == null ? '' : `<svg class="arr" width=
 export const km = (a, b) => { const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371; };
 
 export const color = id => `var(--s${(D.state?.stations.findIndex(s => s.id === id) ?? 0) + 1})`;
+export const modelName = k => k === 'middle' ? 'Middle of the models' : D.state?.models[k];
 export const station = id => D.state?.stations.find(s => s.id === id);
 export const isStale = s => !s.latest || now() - s.latest.t > 1800;
 export const nearestArea = () => !S.pin || S.area !== 'pin' ? S.area : Object.entries(D.state?.areas || {}).filter(([, a]) => a.station_in_area)

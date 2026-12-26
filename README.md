@@ -1,6 +1,6 @@
 # Harbour Race Weather
 
-A live wind, forecast and tide instrument for sailing from 230 Australian clubs. Tap the club button and type a name, suburb or initials: the stations, BOM forecast, warnings, models, tide and clock all follow. Independent: no club endorses it.
+What to expect on the water: a wind forecast that compares every model, with live readings and tide, for sailing from 230 Australian clubs. Tap the club button and type a name, suburb or initials: the stations, BOM forecast, warnings, models, tide and clock all follow. Independent: no club endorses it.
 
 Sydney Harbour is set up by hand with four sailing areas and official tide predictions. Other clubs use the nearest BOM stations, BOM's zones for those waters, and an ocean-model tide marked as approximate. The list is built by `tools/build_clubs.py`; add a missing club to OpenStreetMap or to `KEEP` in that file.
 
@@ -30,9 +30,10 @@ Restart the app. The importer refuses a table with missing days or highs and low
 
 | View | Answers |
 |---|---|
-| Now | What the wind is doing, where, how it is changing, the next 12 hours, tide and warnings |
-| Plan | Your date, start and duration: four models side by side with their middle and range, the afternoons ahead, BOM's written forecast, tide, your own limits, a copyable briefing |
-| Map | Measured and model wind in place, a model time slider, your own pin |
+| Forecast | Opens first. Pick a day, start time and duration for what to expect: wind, shifts, how far the models agree, where BOM's forecaster differs, how the nearest station compares, what has changed, tide, BOM's written forecast, your own limits and a copyable briefing |
+| Models | Every value from every model, hour by hour: wind, gust, direction, rain, temperature, pressure, UV and visibility, with the middle and range |
+| Live | What the wind is doing now, where, how it is changing, tide and weather |
+| Map | Measured and forecast wind in place, a time slider, your own pin |
 | History | Hourly heatmap, time-of-day curves, wind rose, sea-breeze arrival, model error |
 
 ## How it works

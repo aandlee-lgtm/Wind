@@ -121,6 +121,38 @@ class Session(unittest.TestCase):
         two["c"][0]["wind"] = 9
         self.assertIsNone(calc.blend(two)[0]["gust"])
 
+    def test_middle_covers_every_value(self):
+        three = {k: [dict(t=0, wind=9, gust=12, dir=0, pop=p, pres=1000 + p, uv=u)] for k, p, u in (("a", 10, 1), ("b", 20, 2), ("c", 60, None))}
+        b, = calc.blend(three)
+        self.assertEqual((b["pop"], b["pres"], b["uv"], b["vis"]), (20, 1020, None, None))
+
+    def test_swing(self):
+        rows = [dict(t=i * 3600, wind=w, dir=d) for i, (w, d) in enumerate([(8, 350), (8, 352), (7, 300), (9, 230), (9, 228), (9, 229)])]
+        s = calc.swing(rows)
+        self.assertEqual((s["t0"], s["t1"], s["deg"]), (3600, 4 * 3600, -124))
+        self.assertIsNone(calc.swing([dict(r, wind=3) for r in rows]))  # too light to call
+        self.assertIsNone(calc.swing(rows[3:]))
+
+    def test_window_facts_name_the_odd_one_out(self):
+        by = {k: [dict(t=i * 3600, wind=w + i, gust=None, dir=90) for i in range(4)] for k, w in dict(a=10, b=11, c=12, d=5).items()}
+        f = calc.window_facts(calc.blend(by), by, 0, 3 * 3600)
+        self.assertEqual((f["first"], f["last"], f["peak_t"], f["gap"], f["lo"], f["hi"]), (10.5, 13.5, 3 * 3600, 7, 5, 15))
+        self.assertEqual([(x["model"], x["diff"]) for x in f["apart"]], [("d", -6)])
+        self.assertIsNone(calc.window_facts([], by, 0, 9))
+
+    def test_top_knots(self):
+        self.assertEqual(calc.top_knots("East to northeasterly 10 to 15 knots shifting west to southwesterly 20 to 30 knots during the morning."), 30)
+        self.assertEqual(calc.top_knots("Variable below 10 knots."), 10)
+        self.assertIsNone(calc.top_knots("Winds easing."))
+        self.assertIsNone(calc.top_knots(None))
+
+    def test_moved(self):
+        old = [dict(t=i * 3600, wind=10, dir=350) for i in range(4)]
+        new = [dict(t=i * 3600, wind=13, dir=10) for i in range(4)]
+        m = calc.moved(old, new, 0, 3 * 3600)
+        self.assertEqual((m["wind"], round(m["turn"])), (3, 20))
+        self.assertIsNone(calc.moved(old[:1], new, 0, 3 * 3600))
+
     def test_afternoons_only_when_complete(self):
         noon = to_utc("2026-12-26", "12:00")
         rows = calc.blend({k: [dict(t=noon + i * 3600, wind=10 + i + n, gust=None, dir=225) for i in range(30)] for n, k in enumerate("abc")})

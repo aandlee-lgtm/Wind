@@ -1,4 +1,4 @@
-import {S, D, save, $, $$, esc, hm, when, span, ago, unit, conv, spd, signed, point, deg, arrow, km, color, station, isStale, principal, areaName, now, delta, nearestArea} from './core.js';
+import {S, D, save, $, $$, esc, hm, when, span, ago, unit, conv, spd, signed, point, deg, arrow, km, color, station, isStale, principal, now, delta, nearestArea} from './core.js';
 import {chart, legend, compass} from './charts.js';
 
 export const shown = () => D.state.stations.filter(s => !S.hidden.includes(s.id));
@@ -49,28 +49,13 @@ function dynamics() {
     <p class="dim">Gust spread now ${s.spread == null ? '–' : `${spd(s.spread)} ${unit()}`}. Plus is veering, minus is backing.</p>`;
 }
 
-function official(hours = 24) {
-  const o = D.state.official, want = S.area !== 'pin' && D.state.areas[nearestArea()]?.official === 'coastal' || S.profile === 'offshore' ? 'coastal' : 'enclosed', key = o?.[want] ? want : want === 'coastal' ? 'enclosed' : 'coastal', f = o?.[key], n = now();
-  const p = f?.periods.find(q => q.end > n && q.start < n + hours * 3600);
-  if (!p) return `<p class="dim">BOM written marine forecast unavailable here. <a href="${esc(D.state.urls.marine)}" rel="noopener">Open at BOM</a></p>`;
-  return `<div class="bom"><b>BOM, ${esc(f.area)}</b> <small>issued ${when(f.issued)}, to ${when(p.end)}</small><p>${esc(p.winds)}${key === 'coastal' && p.seas ? ` Seas: ${esc(p.seas)}${p.swell ? ` Swell: ${esc(p.swell)}` : ''}` : ''}</p><p>${esc(p.weather)}</p>${p.caution ? `<p>${esc(p.caution)}</p>` : ''}</div>`;
-}
-
 export const spreadPts = (models, x0, x1) => {
   const by = {};
   Object.values(models).forEach(m => m.rows.forEach(r => { if (r.t >= x0 && r.t <= x1) (by[r.t] ||= []).push(r.wind); }));
   return Object.entries(by).filter(([, v]) => v.length > 1).map(([t, v]) => [+t, conv(Math.min(...v)), conv(Math.max(...v))]).sort((a, b) => a[0] - b[0]);
 };
-export const pickModel = () => D.forecast?.models[S.model] || Object.values(D.forecast?.models || {})[0];
-
-function outlook() {
-  const f = D.forecast, m = pickModel();
-  if (!m) return `<h2>Next 12 hours</h2>${official()}<p class="empty">Model forecasts unavailable</p>`;
-  const c = m.next_change;
-  return `<h2>Next 12 hours <small>${esc(m.name)}, ${m.run ? `run ${when(m.run)}, ` : ''}checked ${when(f.checked || m.fetched)}${f.status === 'stale' ? ', <b class="badge show">Stale</b>' : ''}</small></h2>
-    ${official()}<p class="next">${c ? `${esc(m.name)}: next change <b>${when(c.t)}</b>: ${spd(c.wind)} ${unit()} ${point(c.dir)} (${[c.dwind ? signed(conv(c.dwind)) + ' ' + unit() : '', c.turn ? `${signed(c.turn)}°` : ''].filter(Boolean).join(', ')})` : `${esc(m.name)} shows no change of 5 kt or 30° in 12 hours`}</p>
-    <div id="fc"></div>${legend([['Mean', 'var(--ink)'], ['Gust', 'var(--gust)', 'dash'], [`Range of ${Object.keys(f.models).length} models`, 'var(--range)', 'box']])}`;
-}
+// The model chosen in Settings, else the middle, else whatever is held.
+export const pickModel = (f = D.forecast) => S.model !== 'middle' && f?.models?.[S.model] || (f?.middle?.length ? {name: 'Middle of the models', rows: f.middle} : Object.values(f?.models || {})[0]);
 
 function tide() {
   const t = D.state.tide;
@@ -125,17 +110,9 @@ export function render(v) {
   v.innerHTML = `<section class="hero">${hero()}</section>
     <section class="trend"><h2>Recent wind <small>${S.compare ? 'mean, all stations' : esc(station(principal())?.short)}</small></h2><div class="bar"><div class="seg" role="group" aria-label="Period">${HRS.map(([h, l]) => `<button type="button" data-h="${h}" aria-pressed="${S.hours === h}">${l}</button>`).join('')}</div><button type="button" class="chip" id="cmp" aria-pressed="${!!S.compare}">Compare stations</button></div><div id="tr"></div>
     ${S.compare ? legend(shown().map(s => [s.short, color(s.id)])) : legend([['Mean', color(principal())], ['Gust', 'var(--gust)', 'dash']])}</section>
-    <section class="tide">${tide()}</section><section class="stations">${stations()}</section><section class="outlook">${outlook()}</section><section class="dyn">${dynamics()}</section><section class="extra">${extras()}</section>`;
+    <section class="tide">${tide()}</section><section class="stations">${stations()}</section><section class="dyn">${dynamics()}</section><section class="extra">${extras()}</section>`;
   windChart($('#tr'), S.hours);
-  const n = now(), m = pickModel();
-  if (m) {
-    const x0 = n - 1800, x1 = n + 12 * 3600, col = k => m.rows.map(r => [r.t, r[k] == null ? null : conv(r[k])]);
-    chart($('#fc'), {x0, x1, label: 'Forecast wind, direction and rain chance for 12 hours', panels: [
-      {title: `Wind, ${unit()}`, h: 90, floor: conv(12), fmt: v => Math.round(v), unit: unit(), series: [{name: 'Models', color: 'var(--range)', pts: spreadPts(D.forecast.models, x0, x1), kind: 'range', gap: 3700, quiet: true},
-        {name: 'Gust', color: 'var(--gust)', pts: col('gust'), dash: '5 4', w: 1.75, gap: 3700}, {name: 'Mean', color: 'var(--ink)', pts: col('wind'), gap: 3700}]},
-      {title: 'Direction, from', h: 60, dir: true, fmt: v => `${point(v)} ${deg(v)}`, series: [{name: 'From', color: 'var(--ink)', pts: m.rows.map(r => [r.t, r.dir]), kind: 'dots', gap: 3700}]},
-      {title: 'Rain chance, %', h: 34, min: 0, max: 100, step: 50, unit: '%', series: [{name: 'Rain', color: 'var(--rain)', pts: m.rows.map(r => [r.t, r.pop]), kind: 'bar', gap: 3700}]}]});
-  }
+  const n = now();
   if (D.state.tide.status === 'ok') chart($('#td'), {x0: n - 6 * 3600, x1: n + 24 * 3600, label: 'Predicted high and low tides', panels: [tidePanel(D.state.tide)]});
   $$('[data-st]', v).forEach(b => b.onclick = () => { save({principal: b.dataset.st}); render(v); });
   $$('[data-h]', v).forEach(b => b.onclick = () => { save({hours: +b.dataset.h}); render(v); $(`[data-h="${b.dataset.h}"]`, v).focus(); });

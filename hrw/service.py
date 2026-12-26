@@ -237,7 +237,7 @@ class Service:
                        rows=[{k: r.get(k) for k in keys} for r in g["rows"]]) for m, g in models.items()}
         status = "unavailable" if not out else "ok" if q.get("lat") or (success and now - success <= stale) else "stale"
         middle = calc.blend({m: g["rows"] for m, g in models.items()}, config.MIN_BLEND)
-        return dict(now=now, status=status, checked=success, models=out, middle=middle, afternoons=calc.afternoons(middle, v["zone"], now))
+        return dict(now=now, status=status, checked=success, models=out, middle=middle, middle_change=self.next_change(middle, now), afternoons=calc.afternoons(middle, v["zone"], now))
 
     # ---- plan
     def session(self, q):
@@ -251,8 +251,12 @@ class Service:
         end = start + int(num(q, "minutes", 180, 30, 1440, int)) * 60
         area = pick(q, "area", v["areas"], v["area"])
         models = self.models_for(v, q)
-        primary = pick(dict(model=config.RENAMED_MODELS.get(q.get("model"), q.get("model"))), "model", config.MODELS, config.DEFAULT_MODEL)
-        middle = calc.session(calc.blend({m: g["rows"] for m, g in models.items()}, config.MIN_BLEND), start, end)
+        primary = pick(dict(model=config.RENAMED_MODELS.get(q.get("model"), q.get("model"))), "model", ["middle", *config.MODELS], "middle")
+        by_model = {m: g["rows"] for m, g in models.items()}
+        blend = calc.blend(by_model, config.MIN_BLEND)
+        middle = calc.session(blend, start, end)
+        if primary == "middle" and not blend:  # too few models for a middle
+            primary = next(iter(models), config.DEFAULT_MODEL)
         sums = {m: calc.session(g["rows"], start, end) for m, g in models.items()}
         sums = {m: s for m, s in sums.items() if s}
         limits = dict(max_wind=num(q, "max_wind", None, 1, 100), max_gust=num(q, "max_gust", None, 1, 150),
@@ -270,7 +274,7 @@ class Service:
                 flags.append("%s shifts %d° within an hour, above your %d°" % (name, abs(round(s["max_step"])), limits["max_shift"]))
         length, windows = end - start, []
         day0 = calc.day_start(start, tz)
-        rows = models.get(primary, {}).get("rows", [])
+        rows = blend if primary == "middle" else by_model.get(primary, [])
         for h in range(6, 20, 2):
             a = day0 + h * HOUR
             s = calc.session(rows, a, a + length) if a + length > now else None
@@ -281,16 +285,43 @@ class Service:
         obs = [dict(t=r["t"], wind=r["wind"], gust=r["gust"], dir=r["dir"]) for r in self.db.series(sid, start - 3 * HOUR, min(now, end + HOUR)) if r["wind"] is not None]
         sun = next((s for s in (self.db.doc("sun:" + v["id"])[0] or []) if s["rise"] >= day0 and s["rise"] < day0 + 86400), None)
         marine, m_t = self.db.doc("marine:" + v["id"])
-        waves = None
+        waves, official, zone = None, self.official(v) or {}, self.zone_key(v, place, q)
         if place.get("waves") and not q.get("lat") and marine:
             wr = [r for r in marine["rows"] if start - HOUR < r["t"] < end + HOUR]
             waves = dict(point=marine["point"], grid=marine["grid"], fetched=m_t, rows=wr, note=v["marine_note"]) if wr else None
         warn = self.warnings(v, now)
         warn["items"] = [w for w in warn["items"] if (w["start"] or 0) < end and (w["end"] or w["expiry"] or end) > start]
-        return dict(now=now, start=start, end=end, area=area, station=sid, primary=primary, summaries=sums, middle=middle, flags=flags, limits=limits,
-                    agreement=calc.agreement({m: g["rows"] for m, g in models.items()}, start, end), windows=windows, observed=obs, sun=sun,
-                    tide=self.tide(v, now, start - 8 * HOUR, end + 8 * HOUR), waves=waves, warnings=warn, official=self.official(v), zone_key=self.zone_key(v, place, q),
+        return dict(now=now, start=start, end=end, area=area, station=sid, primary=primary, summaries=sums, middle=middle,
+                    expect=self.expect(v, area, sid, by_model, blend, start, end, day0, now, bool(q.get("lat")), (official.get(zone) or {}).get("periods") or []), flags=flags, limits=limits,
+                    agreement=calc.agreement(by_model, start, end), windows=windows, observed=obs, sun=sun,
+                    tide=self.tide(v, now, start - 8 * HOUR, end + 8 * HOUR), waves=waves, warnings=warn, official=official, zone_key=zone,
                     custom=bool(q.get("lat")))
+
+    def expect(self, v, area, sid, by_model, blend, start, end, day0, now, custom, periods):
+        """Facts behind the what-to-expect summary. Each is None when the data cannot support it."""
+        out = calc.window_facts(blend, by_model, start, end)
+        if not out:
+            return None
+        daytime = [r for r in blend if day0 + 6 * HOUR <= r["t"] <= day0 + 21 * HOUR]
+        out.update(swing=calc.swing(daytime), live=None, moved=None, bom=None)
+        for p in periods:  # compare over the hours BOM wrote for, since its text covers more than the window
+            top, same = calc.top_knots(p["winds"]), [r["wind"] for r in blend if p["start"] <= r["t"] <= p["end"]]
+            if p["start"] < end and p["end"] > start and top is not None and same and abs(top - max(same)) >= 5 and not out["bom"]:
+                out["bom"] = dict(top=top, model_top=max(same), end=p["end"])
+        st = self.station(v, sid, now)
+        o = st["latest"]
+        if o and st["status"] == "ok" and o["wind"] is not None and now < end and start - now < 12 * HOUR:
+            m = calc.nearest(blend, o["t"], 1800)
+            if m:
+                out["live"] = dict(station=sid, t=o["t"], wind=o["wind"], dir=o["dir"], model_wind=m["wind"], model_dir=m["dir"])
+        if not custom:
+            old = {m: self.db.latest_fc(area, m, now - 5 * HOUR) for m in by_model}
+            old = {m: g for m, g in old.items() if g["rows"] and now - g["fetched"] < 30 * HOUR}
+            if len(old) >= config.MIN_BLEND:  # like with like: the same models in both
+                d = calc.moved(calc.blend({m: g["rows"] for m, g in old.items()}, config.MIN_BLEND), calc.blend({m: by_model[m] for m in old}, config.MIN_BLEND), start, end)
+                if d:
+                    out["moved"] = dict(d, since=max(g["fetched"] for g in old.values()), models=len(old))
+        return out
 
     def zone_key(self, v, place, q):
         """Which BOM written forecast suits this area, falling back to the one that exists."""

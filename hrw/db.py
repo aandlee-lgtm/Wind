@@ -63,8 +63,9 @@ class DB:
                 [[area, model, fetched, r["t"], run] + [r.get(k) for k in FC_COLS] for r in rows])
         return True
 
-    def latest_fc(self, area, model):
-        f = self.c.execute("SELECT MAX(fetched) f FROM fc WHERE area=? AND model=?", (area, model)).fetchone()["f"]
+    def latest_fc(self, area, model, before=2 ** 40):
+        """The newest issue held, or the newest fetched by `before`."""
+        f = self.c.execute("SELECT MAX(fetched) f FROM fc WHERE area=? AND model=? AND fetched<=?", (area, model, before)).fetchone()["f"]
         rows = [dict(r) for r in self.c.execute("SELECT * FROM fc WHERE area=? AND model=? AND fetched=? ORDER BY t", (area, model, f))]
         return dict(fetched=f, run=rows[0]["run"] if rows else None, rows=rows)
 
