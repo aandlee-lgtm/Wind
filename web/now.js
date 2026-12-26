@@ -1,5 +1,5 @@
 import {S, D, save, $, $$, esc, hm, when, span, ago, unit, conv, spd, signed, point, deg, arrow, km, color, station, isStale, principal, now, delta, nearestArea, strength, tint, liveNow} from './core.js';
-import {chart, legend, compass} from './charts.js';
+import {chart, legend, windDial} from './charts.js';
 import {press, sheet, stationPage} from './look.js';
 
 export const shown = () => D.state.stations.filter(s => !S.hidden.includes(s.id));
@@ -35,11 +35,11 @@ function hero() {
   const trail = pts.filter(p => p.t < o.t).map(p => [p.dir, 0.2 + 0.7 * (1 - (o.t - p.t) / 3600)]), d = fc && o.wind - fc.model_wind;
   const chip = (q, x) => x ? `<div class="chip3">${icon(x[0], 24)}<span><small>${q}</small><b>${x[1]}</b><small>${x[2]}</small></span></div>` : `<div class="chip3 off"><span><small>${q}</small><b>–</b><small>not enough data</small></span></div>`;
   return `<h2>${esc(s.name)} <small>${s.height_m >= 40 ? s.height_m + ' m high site' : 'measured'}</small></h2>
-    <div class="dial">${compass(o.dir, spd(o.wind), unit(), arc, [], trail, fc?.model_dir)}
-    <dl class="key"><div><dt>Wind from, true</dt><dd class="xl">${o.dir == null ? (o.wind === 0 ? 'Calm' : 'Variable') : `${point(o.dir)}<small>${deg(o.dir)}</small>`}</dd></div>
+    <div class="dial">${windDial(o.dir, spd(o.wind), unit(), arc, trail, fc?.model_dir)}
+    <dl class="key facts"><div><dt>Wind from, true</dt><dd class="xl">${o.dir == null ? (o.wind === 0 ? 'Calm' : 'Variable') : `${point(o.dir)}<small>${deg(o.dir)}</small>`}</dd></div>
       <div><dt>Gust</dt><dd>${spd(o.gust)}<small>${unit()}</small></dd></div>
       <div class="age" data-stale="${o.t}"><dt>Measured</dt><dd class="sm"><i class="fresh"></i>${ago(o.t)}</dd><b class="badge">Stale</b></div></dl></div>
-    <p class="dim dk">Fading dots: direction over the ${isStale(s) ? 'hour before that reading' : 'last hour'}.${fc?.model_dir == null ? '' : ' Outline: forecast for now.'}</p>
+    <p class="dim dk">The arrow points the way the wind is blowing. Fading dots: direction over the ${isStale(s) ? 'hour before that reading' : 'last hour'}.${fc?.model_dir == null ? '' : ' Small outline: forecast.'}</p>
     ${gauge(o, hour, fc, isStale(s))}
     <div class="chips3">${chip('Speed', strengthen(t30))}${chip('Direction', swing(t30))}${chip('Against forecast', fc && [Math.abs(d) < 2 ? 'level' : d > 0 ? 'up' : 'down', Math.abs(d) < 2 ? 'As forecast' : d > 0 ? 'Stronger' : 'Lighter', Math.abs(d) < 2 ? `${signed(conv(d), x => S.unit === 'ms' ? x.toFixed(1) : Math.round(x))} ${unit()}` : `by ${spd(Math.abs(d))} ${unit()}`])}</div>
     <p class="dim">10-minute mean at ${when(o.t)}. ${note}</p>${since(s)}`;

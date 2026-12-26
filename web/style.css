@@ -76,7 +76,7 @@ dialog{border:0;border-radius:12px;background:var(--surface);color:var(--ink);wi
 }
 @media(min-width:700px){main.now{grid-template-columns:repeat(2,minmax(0,1fr))}#po,#ho{grid-template-columns:repeat(2,minmax(0,1fr))}.wide{grid-column:1/-1}.controls label:not(.slide){min-width:140px}}
 @media(min-width:1100px){main.now{grid-template-columns:minmax(330px,1fr) minmax(0,1.35fr) minmax(0,1.35fr);align-items:start}
- .hero{grid-area:1/1}.dyn{grid-area:2/1/span 2}.trend{grid-area:1/2}.stations{grid-area:2/2/span 2}.tide{grid-area:1/3}.extra{grid-area:2/3}}
+ .hero{grid-area:1/1/span 2}.dyn{grid-area:3/1}.trend{grid-area:1/2}.stations{grid-area:2/2/span 2}.tide{grid-area:1/3}.extra{grid-area:2/3/span 2}main.now{grid-template-rows:auto auto 1fr}}
 @media print{header,nav,#warn,.controls,.bar,.tbl{display:none!important}body{background:#fff}section{break-inside:avoid}}
 @media(prefers-reduced-motion:no-preference){.needle{transition:transform .4s}}
 
@@ -130,7 +130,7 @@ dialog{border:0;border-radius:12px;background:var(--surface);color:var(--ink);wi
 @media(max-width:699px){.area{flex:1 1 0;min-width:96px}header:has(.area:not([hidden])) #clock{display:none}}
 
 /* Live */
-.ic{fill:currentColor;flex:none;vertical-align:-3px}.compass .tr{fill:var(--accent);stroke:none}.compass .ghost{fill:var(--surface);stroke:var(--muted);stroke-width:1.75}
+.ic{fill:currentColor;flex:none;vertical-align:-3px}
 .key .xl{font-size:34px;letter-spacing:-.5px}.dial .age{margin:0}.fresh{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:6px}.stale .fresh{background:none;border:2px solid var(--grey)}.dk.dim{margin:6px 0 0}
 .gauge{margin:12px 0 0}.gauge>div{position:relative}.gl{height:21px;font-size:13px}.gl span,.gx span{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge .end{transform:translateX(-100%)}.gauge .start{transform:none}
 .gt{height:26px}.gt i{position:absolute;top:6px;height:14px;border-top:1px solid var(--q3);border-bottom:1px solid var(--q3)}.gt i:first-child{border-radius:7px 0 0 7px;border-left:1px solid var(--q3)}
@@ -145,3 +145,6 @@ dialog{border:0;border-radius:12px;background:var(--surface);color:var(--ink);wi
 .dh,.dl{grid-template-columns:48px 1fr 1fr}.dl>span:first-child{white-space:nowrap}.tide .fold>summary{margin:4px 0 0;color:var(--link)}.slh{grid-template-columns:minmax(104px,1.25fr) minmax(50px,1.6fr) 26px 38px 24px}.slh span{white-space:nowrap}.sl{grid-template-columns:minmax(104px,1.25fr) minmax(50px,1.6fr) 26px 38px 24px}
 @media(max-width:699px){.dv{grid-template-columns:1fr auto;align-items:center;gap:6px}.dv b{min-width:42px;text-align:right}}
 .tip i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.dial{display:grid;justify-items:center;gap:8px}.dialw{width:min(100%,330px)}.dialw .face{fill:var(--bg);stroke:var(--grid);stroke-width:1.5}.dialw .card{font-size:14px;font-weight:650;fill:var(--ink)}.dialw .tr{fill:var(--accent);stroke:var(--surface);stroke-width:1}.dialw .ghost{fill:var(--surface);stroke:var(--muted);stroke-width:2}
+.compass .wind{fill:var(--accent);stroke:var(--surface);stroke-width:2;stroke-linejoin:round}.dialw .hub{fill:var(--surface);stroke:var(--accent);stroke-width:5}.dialw .unit{font-size:12.5px}
+.facts{width:100%;grid-template-columns:repeat(3,auto);justify-content:space-between}.facts dd.xl{font-size:27px}.facts dd{font-size:27px}.facts dd.sm{font-size:16px;line-height:1.9}
