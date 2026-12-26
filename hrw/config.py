@@ -69,9 +69,10 @@ SCHEDULE = {
     "bom_forecast": dict(name="BOM written marine forecast", scope="state", every=900, stale=7200),
     "models": dict(name="Open-Meteo weather models", scope="venue", every=1800, stale=7200),
     "skill": dict(name="Open-Meteo past forecasts, for accuracy", scope="venue", every=21600, stale=172800),
-    "marine": dict(name="Open-Meteo waves and sea level", scope="venue", every=3600, stale=14400),
+    "marine": dict(name="Open-Meteo waves, sea level and current", scope="venue", every=3600, stale=14400),
     "bom_history": dict(name="BOM 72-hour archive", scope="state", every=43200, stale=172800),
 }
+CURRENT_MAX_KM = 9  # the current model's cells are about 8 km, so a farther point is other water
 SKILL_DAYS = 14      # readings and day-old forecasts compared to score each model
 SKILL_MAX_HEIGHT_M = 60
 MAX_VENUES = 12            # clubs collected at once; the least recently opened is dropped first

@@ -17,7 +17,7 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 
 ## Test results
 
-- Automated: 88 of 88 pass (37 calculation, 18 adapter, 33 service and HTTP).
+- Automated: 117 of 117 pass (37 calculation, 24 strategy, 19 adapter, 37 service and HTTP).
 - `tools.verify_live`: 8 of 8 pass for Sydney and Seacliff. Before the accuracy check was added, 7 of 7 passed for Royal Brighton, Royal Perth, Royal Queensland, Hobart, Darwin and Canberra. The other clubs were checked for complete settings, not on live data.
 - Independent check: at 08:10 the Port Authority page read 6.7 kt gusting 10.0 from 261° at Fort Denison, and 8.7 kt gusting 11.0 from 244° at Wedding Cake West. BOM's feed gave 7, 10 and 261°, and 9, 11 and 243°.
 - Tide import: 1,411 events over 365 days with no missing day, and highs and lows alternating throughout, including both daylight-saving changes. Values were not compared with a second publication.
@@ -44,14 +44,17 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 
 ## Known limits
 
+- Strategy judges only the steady shift in an hourly forecast, with one wind for the whole course. It knows nothing of gusts, wind lines, shore bends or other boats, and has not been compared with real races.
+- Its boat speeds are rough guesses, not measured polars. Current near the shore is weak evidence.
+- A course picture is traced by hand. The app does not read it by itself.
 - Model accuracy is measured at BOM stations, not on the course. Past a few kilometres it says little, and the models then count almost equally.
 - Outside Sydney the nearest station can be far from the course, and tide times from the ocean model have not been compared with official tables.
 - Club positions come from OpenStreetMap. A few names there are old, duplicated or misspelt, and small clubs may be missing.
 - A club opened for the first time takes a few seconds to fill. Its history starts from the last 72 hours.
 - BOM's station means and gusts are whole knots every 10 minutes. Backfilled history is mostly half-hourly, so 10-minute trends need live collection. No lulls are published.
 - Model cells are 9 to 28 km wide. BOM's own 1.5 km ACCESS-C model is not available to this app; Models links to Windy, which shows it. Several harbour areas share one, and models often miss the sea breeze. On test day the models gave 4 to 10 kt for the afternoon while BOM's forecaster wrote 15 to 20 kt.
-- Not connected: club stations, measured tide, current, lightning, map radar, notices as data. See SOURCES.md.
-- No push notifications, magnetic bearings or accounts.
+- Not connected: club stations, measured tide or current, lightning, map radar, notices as data. See SOURCES.md.
+- No push notifications or accounts. Magnetic bearings are on Strategy only, from a variation you enter.
 
 ## Next
 

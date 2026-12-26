@@ -31,6 +31,7 @@ Restart the app. The importer refuses a table with missing days or highs and low
 | View | Answers |
 |---|---|
 | Forecast | Opens first. The day in one picture: wind, gusts, direction, tide and your time on the water, which you slide to change. Tiles answer one question each, marked when worth a second look, and open the detail |
+| Strategy | Asks for your course: a standard shape, marks tapped on the map, or a picture you trace. Then the end of the line nearer the wind, the side of each beat the forecast shift favours and how many models agree, your longer tack, current, and what to check before the start |
 | Models | Every value from every model, hour by hour: wind, gust, direction, rain, temperature, pressure, UV and visibility, with the weighted blend, the range, and each model's accuracy at nearby stations. Deeper colour is stronger wind |
 | Live | The wind now on a dial and strength gauge, against the forecast and the last hour; whether it is building, easing or turning; every station compared; tide and weather |
 | Map | Measured and forecast wind in place, a time slider, your own pin |

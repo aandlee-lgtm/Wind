@@ -293,6 +293,51 @@ class Clubs(Base):
             self.assertEqual([v["id"] for v in c.active()], ["sydney"])
 
 
+class Strategy(Base):
+    Q = dict(club=BSYC, legs="0:1,180:1", rel="1", gun="13:30")
+
+    def setUp(self):
+        super().setUp()
+        self.day = calc.local(self.now + 86400, config.venue(BSYC)["zone"]).strftime("%Y-%m-%d")
+        c = config.CLUBS[BSYC]
+        h0 = self.now // 3600 * 3600
+        self.sea = dict(point={}, grid=dict(lat=c["lat"], lon=c["lon"]), rows=[], sea=[], cur=[[h0 + i * 3600, 0.5, 10] for i in range(-24, 100)])
+
+    def ask(self, **k):
+        return self.svc.strategy(dict(self.Q, date=self.day, **k))
+
+    def test_no_forecast_is_no_plan_and_no_all_clear(self):
+        s = self.ask()
+        self.assertEqual((s["plan"], s["warnings"]["status"], s["tide"]["status"]), (None, "unavailable", "unavailable"))
+
+    def test_plan_with_line_and_current(self):
+        self.fc(BSYC)
+        self.db.put_doc("marine:" + BSYC, self.sea, self.now)
+        s = self.ask(line="0", line_m="100", boat="yacht")
+        self.assertEqual((len(s["plan"]["legs"]), s["models"], s["blended"], s["tack"]), (2, len(config.MODELS), True, 40))
+        self.assertEqual((s["tide"]["status"], s["plan"]["current"]["kn"]), ("ok", 0.5))
+        json.dumps(s)
+
+    def test_current_is_withheld_when_old_or_far_or_in_the_harbour(self):
+        self.fc(BSYC)
+        self.db.put_doc("marine:" + BSYC, self.sea, self.now - 2 * 86400)
+        self.assertEqual(self.ask()["tide"]["status"], "unavailable")
+        self.db.put_doc("marine:" + BSYC, dict(self.sea, grid=dict(lat=-34.5, lon=138.0)), self.now)
+        self.assertEqual(self.ask()["tide"]["status"], "unavailable")
+        self.fc("central")
+        self.db.put_doc("marine:sydney", dict(self.sea, grid=dict(lat=-33.8551, lon=151.2254)), self.now)
+        s = self.svc.strategy(dict(self.Q, club="RSYS", date=self.day, area="central"))
+        self.assertEqual((s["tide"]["status"], s["plan"]["current"]), ("unavailable", None))
+
+    def test_bad_courses_are_refused(self):
+        for legs in ("", "0", "0:x", "400:1", "0:0", "nan:1", ",".join(["0:1"] * 31)):
+            with self.assertRaises(BadRequest, msg=legs):
+                self.svc.strategy(dict(self.Q, legs=legs))
+        for k in (dict(boat="x"), dict(line="361"), dict(mins="0"), dict(gun="25:00")):
+            with self.assertRaises(BadRequest, msg=k):
+                self.svc.strategy(dict(self.Q, **k))
+
+
 class Http(Base):
     def setUp(self):
         super().setUp()

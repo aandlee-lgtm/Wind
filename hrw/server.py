@@ -15,7 +15,7 @@ CSP = ("default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self
        "img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://unpkg.com https://tile.openstreetmap.org; "
        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 TYPES = {".webmanifest": "application/manifest+json", ".js": "text/javascript", ".svg": "image/svg+xml"}
-GETS = ("clubs", "state", "series", "forecast", "session", "briefing", "history", "similar")
+GETS = ("clubs", "state", "series", "forecast", "session", "strategy", "briefing", "history", "similar")
 
 
 def make_handler(service):

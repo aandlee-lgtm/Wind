@@ -1,13 +1,14 @@
 import {S, D, save, api, $, $$, esc, hms, zone, when, span, now, where, nearestArea, adopt, say} from './core.js';
 import * as nowV from './now.js';
 import * as forecast from './forecast.js';
+import * as strategy from './strategy.js';
 import * as models from './models.js';
 import * as map from './map.js';
 import * as history from './history.js';
 import {open} from './settings.js';
 import {pick} from './clubs.js';
 
-const VIEWS = {forecast: ['Forecast', forecast], models: ['Models', models], now: ['Live', nowV], map: ['Map', map], history: ['History', history]};
+const VIEWS = {forecast: ['Forecast', forecast], strategy: ['Strategy', strategy], models: ['Models', models], now: ['Live', nowV], map: ['Map', map], history: ['History', history]};
 const view = () => VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'forecast';
 let shownView = null, timer, openWarn = false, round = 0, eager = 0;
 
@@ -38,7 +39,7 @@ function ages() {
 function draw() {
   if (!D.state) return;
   const v = view();
-  if (shownView === 'map' && v !== 'map') map.leave();
+  if (shownView && shownView !== v) VIEWS[shownView][1].leave?.();
   VIEWS[v][1].render($('#view'));
   shownView = v;
   warnings(); ages();
@@ -75,7 +76,7 @@ async function load(quiet) {
 
 $('#club').onclick = () => pick(id => {
   if (id === S.club) return;
-  map.leave();
+  map.leave(); strategy.leave();
   save({club: id, area: null, principal: null, recent: [id, ...S.recent.filter(x => x !== id)].slice(0, 5)});
   Object.assign(D, {state: null, series: null, forecast: null}); eager = 0; shownView = null;
   chrome(); $('#warn').innerHTML = ''; $('#view').innerHTML = '<p class="empty">Loading readings for this club…</p>';

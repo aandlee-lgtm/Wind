@@ -144,3 +144,13 @@ class Models(unittest.TestCase):
         self.assertEqual({m: [r[1:] for r in rows] for m, rows in got.items()}, dict(gfs_global=[(9, 90)]))
         with mock.patch.object(openmeteo, "get", return_value=dict(hourly=dict(time=[]), hourly_units={})), self.assertRaises(ValueError):
             openmeteo.fetch_past([dict(lat=0, lon=0)], "sea", 14)
+
+    def test_current_is_read_in_knots_and_gaps_are_dropped(self):
+        def payload(unit):
+            h = {k: [1.0, 1.0] for k in ("wave_height", "wave_period", "wave_direction", "swell_wave_height", "swell_wave_period", "swell_wave_direction")}
+            h.update(time=["2026-01-01T00:00", "2026-01-01T01:00"], ocean_current_velocity=[0.4, None], ocean_current_direction=[20, 30])
+            return dict(latitude=1, longitude=2, hourly_units=dict(ocean_current_velocity=unit), hourly=h)
+        with mock.patch.object(openmeteo, "get", return_value=payload("kn")):
+            self.assertEqual(openmeteo.fetch_marine(dict(lat=0, lon=0))["cur"], [[1767225600, 0.4, 20]])
+        with mock.patch.object(openmeteo, "get", return_value=payload("km/h")), self.assertRaises(ValueError):
+            openmeteo.fetch_marine(dict(lat=0, lon=0))

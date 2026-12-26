@@ -5,7 +5,7 @@ import {windRows, topOf} from './ui.js';
 const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet';
 let lib, map, layer, pinning = false, hour = 0, fields = {};
 const layers = {obs: true, model: true, clubs: true};
-const load = () => lib ||= new Promise((ok, no) => {
+export const leaflet = () => lib ||= new Promise((ok, no) => {
   const c = Object.assign(document.createElement('link'), {rel: 'stylesheet', href: LEAFLET + '.css', integrity: 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=', crossOrigin: ''});
   const s = Object.assign(document.createElement('script'), {src: LEAFLET + '.js', integrity: 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=', crossOrigin: ''});
   s.onload = () => ok(window.L); s.onerror = () => { lib = null; no(new Error('map')); };
@@ -44,7 +44,7 @@ export async function render(v) {
   paint();
   $$('[data-l]', v).forEach(b => b.onclick = () => { layers[b.dataset.l] = !layers[b.dataset.l]; b.setAttribute('aria-pressed', layers[b.dataset.l]); paint(); });
   try {
-    const L = await load();
+    const L = await leaflet();
     if (!$('#map')) return;
     const c = D.state.clubs[S.club];
     map = L.map('map', {scrollWheelZoom: false, minZoom: 8, maxZoom: 16});

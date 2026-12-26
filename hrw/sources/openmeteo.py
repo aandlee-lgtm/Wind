@@ -90,14 +90,17 @@ def fetch_past(points, cell, days):
 
 
 def fetch_marine(point, sea_level=False):
-    hourly = "wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction"
-    d = get(config.OM_MARINE, dict(latitude=point["lat"], longitude=point["lon"], timezone="UTC", past_days=1, forecast_days=8,
+    hourly = "wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction,ocean_current_velocity,ocean_current_direction"
+    d = get(config.OM_MARINE, dict(latitude=point["lat"], longitude=point["lon"], timezone="UTC", past_days=1, forecast_days=8, wind_speed_unit="kn",  # the unit also sets the current's
                                    hourly=hourly + (",sea_level_height_msl" if sea_level else "")))
     h = d["hourly"]
     rows = [dict(t=utc(t), hs=h["wave_height"][i], tp=h["wave_period"][i], dir=h["wave_direction"][i], swell=h["swell_wave_height"][i],
                  swell_tp=h["swell_wave_period"][i], swell_dir=h["swell_wave_direction"][i]) for i, t in enumerate(h["time"])]
     rows = [r for r in rows if r["hs"] is not None]
     sea = [[utc(t), v] for t, v in zip(h["time"], h.get("sea_level_height_msl") or []) if v is not None]
+    if d["hourly_units"].get("ocean_current_velocity") not in ("kn", None):
+        raise ValueError("unexpected current unit")
+    cur = [[utc(t), v, a] for t, v, a in zip(h["time"], h.get("ocean_current_velocity") or [], h.get("ocean_current_direction") or []) if v is not None and a is not None]  # heading towards
     if not rows and not sea:
         raise ValueError("no wave or sea-level data here")
-    return dict(point=point, grid=dict(lat=d["latitude"], lon=d["longitude"]), rows=rows, sea=sea)
+    return dict(point=point, grid=dict(lat=d["latitude"], lon=d["longitude"]), rows=rows, sea=sea, cur=cur)

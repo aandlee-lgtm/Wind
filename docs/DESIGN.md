@@ -32,6 +32,7 @@ One meaning per colour, one shape per idea. Shared parts live in `web/ui.js` (ti
 - Dial: big arrow with the speed inside. Teal when measured, dark when forecast.
 - Wind bar: filled by strength, orange tick for gust.
 - Lines: measured is heavier than forecast. Gusts are dashed orange. A dashed dark line is a limit or BOM's forecaster.
+- Course: drawn with the start wind at the top. Chosen leg in heavy ink, others grey, the favoured side in pale ink with its name beside it, the favoured end of the line filled. Current is a blue arrow pointing where the water goes.
 - Tile: small question, symbol and answer, one line of context.
 - Give every colour a second cue: a symbol, a label, a dash or a heavier line.
 

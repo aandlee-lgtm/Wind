@@ -1,6 +1,6 @@
 // Shared state, formatting and fetching.
 const DEFAULTS = {club: 'RSYS', recent: [], venue: 'sydney', tz: 'Australia/Sydney', area: null, profile: 'dinghy', unit: 'kn', theme: 'auto', model: 'blend', focus: null, value: 'wind', hours: 3, principal: null, pin: null,
-  hidden: [], poll: 60, limits: {}, plan: {start: '13:00', minutes: 180}, hist: {station: null, days: 3, lo: null, hi: null, min_kt: 8, persist: 60}};
+  hidden: [], poll: 60, limits: {}, courses: {}, boat: 'dinghy', vari: null, plan: {start: '13:00', minutes: 180}, hist: {station: null, days: 3, lo: null, hi: null, min_kt: 8, persist: 60}};
 export const S = {...DEFAULTS};
 try { Object.assign(S, JSON.parse(localStorage.hrw || '{}')); } catch { /* defaults apply */ }
 if (S.v !== 4) Object.assign(S, {v: 4, model: 'blend'});  // the weighted blend replaced a single model as the main forecast

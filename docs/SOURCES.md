@@ -9,7 +9,7 @@ Checked from a Sydney connection on 26 December 2026.
 | BOM `ID?2*` | Warnings for the club's waters, district or state | Official | Anonymous FTP, XML | Polled every 5 min | UTC | As above | Live | "Warning status unknown", never all clear |
 | BOM marine forecasts, listed per zone in `hrw/clubs.json` | Local and coastal waters forecasts | Official, written | Anonymous FTP, XML | Polled every 15 min | Text, UTC | As above | Live | Link to BOM |
 | Open-Meteo | ECMWF IFS, NOAA GFS, DWD ICON, UK Met Office | Modelled, hourly | HTTPS JSON | Runs every 6 h, polled every 30 min | kt, UTC | CC BY 4.0; free tier non-commercial | Live | Last forecast, marked stale after 2 h |
-| Open-Meteo Marine | Wave and swell; outside Sydney, sea level for approximate tide times | Modelled, never labelled official. Heights are from mean sea level, not chart datum | HTTPS JSON | Polled hourly | m, s, UTC | As above | Live | Hidden |
+| Open-Meteo Marine | Wave and swell; outside Sydney, sea level for approximate tide times and ocean current (Météo-France SMOC, 8 km cells, direction it flows towards) | Modelled, never labelled official. Heights are from mean sea level, not chart datum | HTTPS JSON | Polled hourly | m, s, kt, UTC | As above | Live | Hidden |
 | Transport for NSW tide tables | Fort Denison highs and lows | Predicted | Owner downloads the PDF | Yearly | m above Fort Denison gauge zero, about LAT; Sydney time | Reproduction needs written permission | Imported to Jun 2027 | Link to tables |
 | OpenStreetMap | Base map, club names and positions | | Tiles | | | ODbL, tile usage policy | Live | Table of readings |
 

@@ -2,7 +2,7 @@
 import threading
 import time
 
-from . import calc, config
+from . import calc, config, strategy
 from .sources import bom, openmeteo, tides
 
 HOUR = 3600
@@ -350,6 +350,80 @@ class Service:
                     tide=self.tide(v, now, start - 15 * HOUR, end + 15 * HOUR), waves=waves, warnings=warn, official=official, zone_key=zone,
                     custom=bool(q.get("lat")))
 
+    # ---- race strategy
+    def current(self, v, place, custom, now):
+        """Modelled current near the course, or why there is none. Never the offshore point for a course inside the harbour."""
+        m, fetched = self.db.doc("marine:" + v["id"])
+        if not v["marine"] or not (custom and v["id"] != "sydney" or place.get("waves")):
+            return [], dict(status="unavailable", reason="No current forecast for this water")
+        if not m or "cur" not in m or now - fetched > 86400:
+            return [], dict(status="unavailable", reason="Current forecast not loaded")
+        km = calc.km(place, m["grid"])
+        if not m["cur"] or km > config.CURRENT_MAX_KM:
+            return [], dict(status="unavailable", reason="No current forecast close to this water")
+        return m["cur"], dict(status="ok", km=round(km, 1), fetched=fetched)
+
+    def strategy(self, q):
+        now, v = int(time.time()), self.venue(q)
+        tz = v["zone"]
+        try:
+            gun = calc.to_utc(q.get("date") or calc.local(now, tz).strftime("%Y-%m-%d"), q.get("gun") or "13:30", tz)
+        except ValueError as e:
+            raise BadRequest(str(e))
+        legs = []
+        for part in (q.get("legs") or "").split(","):
+            b, _, d = part.partition(":")
+            leg = dict(bearing=b.strip(), distance=d.strip())
+            if "" in leg.values():
+                raise BadRequest("each leg needs a bearing and a distance")
+            legs.append((num(leg, "bearing", None, 0, 360), num(leg, "distance", None, 0.02, 50)))
+        if len(legs) > 30:
+            raise BadRequest("too many legs, 30 at most")
+        boat = strategy.BOATS[pick(q, "boat", strategy.BOATS, "dinghy")]
+        line, line_m, mins = num(q, "line", None, 0, 360), num(q, "line_m", None, 10, 5000), num(q, "mins", None, 5, 1440)
+        models = self.models_for(v, q)
+        by_model = {m: g["rows"] for m, g in models.items()}
+        place = self.place(v, q)
+        skill = self.skill(v, place, now)
+        blend = calc.blend(by_model, config.MIN_BLEND, {m: x["weight"] for m, x in skill["models"].items()})
+        rows = blend or next(iter(by_model.values()), [])
+        cur, tide = self.current(v, place, bool(q.get("lat")), now)
+        plan = strategy.plan(boat, rows, by_model, legs, gun, line, line_m, mins, cur, q.get("rel") == "1")
+        out = dict(now=now, gun=gun, boat=boat["name"], tack=boat["tack"], plan=plan, tide=tide, models=len(by_model), blended=bool(blend), live=None, swing=None, gust=None, bom=None, sun=None,
+                   error=skill["models"][skill["best"]]["dir"] if skill["ready"] else None,
+                   stale=bool(models) and now - max(g["fetched"] for g in models.values()) > config.SCHEDULE["models"]["stale"])
+        warn = self.warnings(v, now)
+        end = (plan and plan["finish"]) or gun + 3 * HOUR
+        warn["items"] = [w for w in warn["items"] if (w["start"] or 0) < end and (w["end"] or w["expiry"] or end) > gun]
+        out["warnings"] = warn
+        if not plan:
+            return out
+        inside = [r["gust"] for r in rows if gun - HOUR < r["t"] < end + HOUR and r.get("gust") is not None]
+        out["gust"] = max(inside) if inside else None
+        zone = (self.official(v) or {}).get(self.zone_key(v, v["areas"][pick(q, "area", v["areas"], v["area"])], q))
+        out["bom"] = self.bom_differs((zone or {}).get("periods") or [], blend, gun, end)
+        day0 = calc.day_start(gun, tz)
+        sw = calc.swing([r for r in rows if day0 + 6 * HOUR <= r["t"] <= day0 + 21 * HOUR])
+        out["swing"] = sw if sw and sw["t0"] < end + HOUR and sw["t1"] > gun - HOUR else None
+        out["sun"] = next((s for s in (self.db.doc("sun:" + v["id"])[0] or []) if day0 <= s["rise"] < day0 + 86400), None)
+        sid = v["areas"][pick(q, "area", v["areas"], v["area"])]["station"]
+        o = self.station(v, sid, now)
+        if o["latest"] and o["status"] == "ok" and None not in (o["latest"]["wind"], o["latest"]["dir"]) and now < end and gun - now < 6 * HOUR:
+            was = strategy.wind_at(rows, o["latest"]["t"])
+            if was:
+                x = o["latest"]
+                out["live"] = dict(station=sid, t=x["t"], wind=x["wind"], dir=x["dir"], model_wind=was[0], model_dir=was[1],
+                                   turn=round(calc.delta(was[1], x["dir"])) if min(x["wind"], was[0]) >= calc.LIGHT_KT else None)
+        return out
+
+    def bom_differs(self, periods, blend, start, end):
+        """BOM's forecaster against the blend, over the hours BOM wrote for, since its text covers more than the window."""
+        for p in periods:
+            top, same = calc.top_knots(p["winds"]), [r["wind"] for r in blend if p["start"] <= r["t"] <= p["end"]]
+            if p["start"] < end and p["end"] > start and top is not None and same and abs(top - max(same)) >= 5:
+                return dict(top=top, model_top=max(same), end=p["end"])
+        return None
+
     def expect(self, v, area, sid, by_model, blend, start, end, day0, now, custom, weights, periods):
         """Facts behind the what-to-expect summary. Each is None when the data cannot support it."""
         out = calc.window_facts(blend, by_model, start, end)
@@ -357,10 +431,7 @@ class Service:
             return None
         daytime = [r for r in blend if day0 + 6 * HOUR <= r["t"] <= day0 + 21 * HOUR]
         out.update(swing=calc.swing(daytime), live=None, moved=None, bom=None)
-        for p in periods:  # compare over the hours BOM wrote for, since its text covers more than the window
-            top, same = calc.top_knots(p["winds"]), [r["wind"] for r in blend if p["start"] <= r["t"] <= p["end"]]
-            if p["start"] < end and p["end"] > start and top is not None and same and abs(top - max(same)) >= 5 and not out["bom"]:
-                out["bom"] = dict(top=top, model_top=max(same), end=p["end"])
+        out["bom"] = self.bom_differs(periods, blend, start, end)
         st = self.station(v, sid, now)
         o = st["latest"]
         if o and st["status"] == "ok" and o["wind"] is not None and now < end and start - now < 12 * HOUR:

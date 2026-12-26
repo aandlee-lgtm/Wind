@@ -151,6 +151,8 @@ class Collector:
             return 0
         if sid == "models" and not all(self.db.latest_fc(config.venue(scope)["area"], m)["rows"] for m in config.MODELS):
             return 0
+        if sid == "marine" and "cur" not in (self.db.doc(job)[0] or {}):  # saved before current was collected
+            return 0
         return max(0, s["success"] + config.SCHEDULE[sid]["every"] - time.time())
 
     def loop(self, job):
