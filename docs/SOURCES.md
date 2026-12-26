@@ -29,13 +29,35 @@ BOM's zone and district boundaries come from its public spatial folder (`IDM0000
 |---|---|---|
 | Port Authority wind, measured tide, entrance waves, current | The site says sensor data is available for purchase | A data agreement with the Port Authority of NSW |
 | Club station wind | No authorised feed identified; clubs not contacted | A station owner's API token and consent |
-| BOM ACCESS model | Open-Meteo returns no current values | A Registered User feed |
+| BOM ACCESS model | BOM suspended the open feed in June 2025, so Open-Meteo returns no current values. Windy shows ACCESS-G4 and ACCESS-C, but not in its API | A Registered User feed |
 | Radar in the map | Covered by the same BOM terms; the app links to BOM radar | Registered User access |
 | Lightning | No free authorised feed found | A commercial provider |
 | Marine notices | Web pages only, no verified geometry | A structured Transport for NSW feed |
 
 ## Data contract
 
-Every observation row stores station, UTC time, value, product ID and fetch time. Every forecast row stores area, model, valid time, fetch time and run time when published (Open-Meteo does not publish ICON's under a known ID). `/api/state` reports each source's last attempt, last success, error and state. The latest raw observation file is kept in `data/raw/`. Provider text is escaped before display.
+Every observation row stores station, UTC time, value, product ID and fetch time. Every forecast row stores area, model, valid time, fetch time and run time when published. `/api/state` reports each source's last attempt, last success, error and state. The latest raw observation file is kept in `data/raw/`. Provider text is escaped before display.
 
 Checks on arrival: values outside physical limits and sentinels become missing, calm has no direction, a gust below the mean is dropped, readings from the future are rejected, and a null never replaces a stored value.
+
+## Why these four models
+
+On 26 December 2026 each candidate's forecast from a day earlier was scored against 72 hours of BOM readings at 90 stations within 8 nm of a club and under 60 m high (6,458 station-hours each). Mean wind error, all hours and afternoons only:
+
+| Model | All, kt | Afternoon, kt |
+|---|---|---|
+| **Middle of the four used** | **3.51** | **3.59** |
+| DWD ICON, used | 3.73 | 4.09 |
+| ECMWF IFS 9 km, used | 3.74 | 3.90 |
+| ARPEGE World | 3.99 | 4.69 |
+| GEM Global | 4.19 | 4.16 |
+| NOAA GFS, used | 4.23 | 4.17 |
+| ECMWF AIFS (AI, 6-hourly) | 4.30 | 4.32 |
+| JMA GSM | 4.45 | 4.87 |
+| UK Met Office, used | 4.62 | 4.45 |
+| ECMWF IFS 25 km, replaced | 4.71 | 4.46 |
+| CMA GRAPES | 4.91 | 4.69 |
+
+Adding GEM and ARPEGE left the middle unchanged (3.49 kt), so they were left out. This is one three-day spell of summer weather, not a ranking for all conditions. History keeps scoring the models used at each club where a station sits in the sailing area.
+
+Windy.com inspired the side-by-side layout. None of its data is used: its terms bar automated collection, and its API returns altered data on the free key and leaves out ECMWF and ACCESS.

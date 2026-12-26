@@ -42,13 +42,17 @@ AREAS = {
     "eastern": dict(name="Eastern Harbour", lat=-33.8405, lon=151.2643, station="95766", station_in_area=True),
     "heads": dict(name="Sydney Heads", lat=-33.8152, lon=151.2986, station="95768", station_in_area=True, waves=True, official="coastal"),
 }
-# Distinct national-centre models. meta = Open-Meteo run-metadata id, where one is published.
+# Distinct national-centre models, chosen by scoring candidates against BOM stations (docs/SOURCES.md).
+# meta = Open-Meteo run-metadata id. km = grid spacing.
 MODELS = {
-    "ecmwf_ifs025": dict(name="ECMWF IFS", meta="ecmwf_ifs025"),
-    "gfs_global": dict(name="NOAA GFS", meta="ncep_gfs013"),
-    "icon_global": dict(name="DWD ICON", meta=None),
-    "ukmo_global_deterministic_10km": dict(name="UK Met Office", meta="ukmo_global_deterministic_10km"),
+    "ecmwf_ifs": dict(name="ECMWF IFS", meta="ecmwf_ifs", km=9),
+    "gfs_global": dict(name="NOAA GFS", meta="ncep_gfs013", km=13),
+    "icon_global": dict(name="DWD ICON", meta="dwd_icon_global_native", km=13),
+    "ukmo_global_deterministic_10km": dict(name="UK Met Office", meta="ukmo_global_deterministic_10km", km=10),
 }
+DEFAULT_MODEL = "ecmwf_ifs"
+RENAMED_MODELS = {"ecmwf_ifs025": "ecmwf_ifs"}  # phones may still hold the old choice
+MIN_BLEND = 3  # fewest models that can have a middle
 FC_VARS = ["wind_speed_10m", "wind_gusts_10m", "wind_direction_10m", "precipitation_probability",
            "precipitation", "pressure_msl", "temperature_2m", "uv_index", "visibility"]
 OFFSHORE = dict(lat=-33.85, lon=151.40, name="Offshore, east of Sydney Heads")

@@ -158,7 +158,7 @@ class Service:
                     area=area, areas=v["areas"], clubs=near, stations=stations, warnings=self.warnings(v, now),
                     tide=self.tide(v, now), weather=self.weather(v, now), official=self.official(v), sun=sun or [],
                     sources=self.sources(v, now), links=v["links"], summary=self.summary(v, stations),
-                    models={k: m["name"] for k, m in config.MODELS.items()}, waves=self.waves_now(v, now))
+                    models={k: m["name"] for k, m in config.MODELS.items()}, model_km={k: m["km"] for k, m in config.MODELS.items()}, waves=self.waves_now(v, now))
 
     def waves_now(self, v, now):
         m, fetched = self.db.doc("marine:" + v["id"])
@@ -236,7 +236,8 @@ class Service:
         out = {m: dict(name=config.MODELS[m]["name"], run=g["run"], fetched=g["fetched"], next_change=self.next_change(g["rows"], now),
                        rows=[{k: r.get(k) for k in keys} for r in g["rows"]]) for m, g in models.items()}
         status = "unavailable" if not out else "ok" if q.get("lat") or (success and now - success <= stale) else "stale"
-        return dict(now=now, status=status, checked=success, models=out)
+        middle = calc.blend({m: g["rows"] for m, g in models.items()}, config.MIN_BLEND)
+        return dict(now=now, status=status, checked=success, models=out, middle=middle, afternoons=calc.afternoons(middle, v["zone"], now))
 
     # ---- plan
     def session(self, q):
@@ -250,7 +251,8 @@ class Service:
         end = start + int(num(q, "minutes", 180, 30, 1440, int)) * 60
         area = pick(q, "area", v["areas"], v["area"])
         models = self.models_for(v, q)
-        primary = pick(q, "model", config.MODELS, "ecmwf_ifs025")
+        primary = pick(dict(model=config.RENAMED_MODELS.get(q.get("model"), q.get("model"))), "model", config.MODELS, config.DEFAULT_MODEL)
+        middle = calc.session(calc.blend({m: g["rows"] for m, g in models.items()}, config.MIN_BLEND), start, end)
         sums = {m: calc.session(g["rows"], start, end) for m, g in models.items()}
         sums = {m: s for m, s in sums.items() if s}
         limits = dict(max_wind=num(q, "max_wind", None, 1, 100), max_gust=num(q, "max_gust", None, 1, 150),
@@ -285,7 +287,7 @@ class Service:
             waves = dict(point=marine["point"], grid=marine["grid"], fetched=m_t, rows=wr, note=v["marine_note"]) if wr else None
         warn = self.warnings(v, now)
         warn["items"] = [w for w in warn["items"] if (w["start"] or 0) < end and (w["end"] or w["expiry"] or end) > start]
-        return dict(now=now, start=start, end=end, area=area, station=sid, primary=primary, summaries=sums, flags=flags, limits=limits,
+        return dict(now=now, start=start, end=end, area=area, station=sid, primary=primary, summaries=sums, middle=middle, flags=flags, limits=limits,
                     agreement=calc.agreement({m: g["rows"] for m, g in models.items()}, start, end), windows=windows, observed=obs, sun=sun,
                     tide=self.tide(v, now, start - 8 * HOUR, end + 8 * HOUR), waves=waves, warnings=warn, official=self.official(v), zone_key=self.zone_key(v, place, q),
                     custom=bool(q.get("lat")))
@@ -317,6 +319,10 @@ class Service:
         else:
             L.append("Observed: unavailable")
         L.append("")
+        if s["middle"]:
+            x = s["middle"]
+            L.append("Middle of the models: %d-%d kt%s%s" % (round(x["wind_min"]), round(x["wind_max"]), ", gust %d" % round(x["gust_max"]) if x["gust_max"] is not None else "",
+                     ", mostly from %s %03d°T" % (calc.point(x["dir_mean"]), round(x["dir_mean"]) % 360) if x["dir_mean"] is not None else ""))
         for m, x in s["summaries"].items():
             d = "" if x["dir_from"] is None else ", from %03d° to %03d°T" % (x["dir_from"] % 360, x["dir_to"] % 360)
             L.append("%s: %d-%d kt%s%s%s" % (config.MODELS[m]["name"], round(x["wind_min"]), round(x["wind_max"]),

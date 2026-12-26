@@ -91,6 +91,29 @@ class Planning(Base):
         self.assertNotEqual(calc.local(r["start"]).day, calc.local(r["end"]).day)
         self.assertEqual(r["summaries"]["gfs_global"]["n"], 5)
 
+    def test_restart_fetches_at_once_only_when_a_model_is_missing(self):
+        self.fc()
+        self.db.mark("models:sydney", True)
+        c = Collector(self.db, log=lambda *_: None)
+        self.assertGreater(c.first_wait("models:sydney"), 1700)
+        with mock.patch.dict(config.MODELS, {"new_model": dict(name="New", meta=None, km=5)}):
+            self.assertEqual(c.first_wait("models:sydney"), 0)
+
+    def test_middle_shown_and_old_model_choice_still_works(self):
+        self.fc()
+        r = self.svc.session(dict(start="22:00", model="ecmwf_ifs025"))
+        self.assertEqual((r["primary"], r["middle"]["n"]), ("ecmwf_ifs", 4))
+        self.assertIn("Middle of the models:", self.svc.briefing(dict(start="22:00"))["text"])
+        f = self.svc.forecast({})
+        self.assertEqual(f["middle"][0]["n"], len(config.MODELS))
+        self.assertTrue(f["afternoons"])
+
+    def test_no_middle_when_models_are_missing(self):
+        t = self.now // 3600 * 3600
+        for m in list(config.MODELS)[:2]:
+            self.db.put_fc("central", m, [dict(t=t + i * 3600, wind=9, gust=12, dir=40) for i in range(48)], None, self.now)
+        self.assertEqual((self.svc.forecast({})["middle"], self.svc.session(dict(start="22:00"))["middle"]), ([], None))
+
     def test_limits_are_the_users(self):
         self.fc()
         q = dict(start="22:00")

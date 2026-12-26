@@ -135,11 +135,19 @@ class Collector:
             return max(every, 1800) * random.uniform(0.9, 1.1)
         return min(30 * 2 ** (fails - 1), 900) * random.uniform(0.7, 1.3)
 
-    def loop(self, job):
-        wake, sid = self.wake[job], job.split(":")[0]
+    def first_wait(self, job):
+        """A restart does not re-hit providers early, unless an update added a model that is not held yet."""
+        sid, scope = job.split(":")
         s = self.db.sources().get(job)
-        if s and s["success"] and not s["fails"]:  # a restart does not re-hit providers early
-            wake.wait(max(0, s["success"] + config.SCHEDULE[sid]["every"] - time.time()))
+        if not s or not s["success"] or s["fails"]:
+            return 0
+        if sid == "models" and not all(self.db.latest_fc(config.venue(scope)["area"], m)["rows"] for m in config.MODELS):
+            return 0
+        return max(0, s["success"] + config.SCHEDULE[sid]["every"] - time.time())
+
+    def loop(self, job):
+        wake = self.wake[job]
+        wake.wait(self.first_wait(job))
         while True:
             wake.clear()
             self.poll(job)

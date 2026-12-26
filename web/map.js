@@ -18,7 +18,7 @@ export async function render(v) {
   v.className = 'mapv';
   v.innerHTML = `<div class="controls"><div class="bar">${[['obs', 'Measured'], ['model', 'Model'], ['clubs', 'Clubs']].map(([k, l]) => `<button type="button" class="chip" data-l="${k}" aria-pressed="${layers[k]}">${l}</button>`).join('')}<button type="button" class="chip" id="pin" aria-pressed="false">${S.pin ? 'Move my pin' : 'Set my pin'}</button></div>
     <label class="slide">Model time <b id="ht"></b><input type="range" id="hr" min="0" max="48" value="${hour}"></label></div><div id="map" role="application" aria-label="Map around ${esc(D.state.club_name)}. The table below holds the same readings."></div>
-    <section><h2>Readings and model at the same places</h2><div id="mt" class="scroll"></div><p class="dim">Planning context, not a chart. Solid arrows are measured; outlined arrows are model values. Nearby areas can share one 9–25 km model cell, so matching arrows are not local detail.</p>
+    <section><h2>Readings and model at the same places</h2><div id="mt" class="scroll"></div><p class="dim">Planning context, not a chart. Solid arrows are measured; outlined arrows are model values. Nearby areas can share one 9–13 km model cell, so matching arrows are not local detail.</p>
     <div class="links">${D.state.links.filter(([n]) => /radar|Port Authority|notices|marine forecasts/i.test(n)).map(([n, u]) => `<a href="${esc(u)}" rel="noopener">${esc(n)}</a>`).join('')}</div></section>`;
   const areas = Object.entries(D.state.areas);
   const got = await Promise.allSettled(areas.map(([k]) => api('forecast', {area: k})));

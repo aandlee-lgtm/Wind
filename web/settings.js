@@ -14,7 +14,7 @@ export function open(changed) {
     <h2>Reading the numbers</h2><dl class="help"><dt>Mean and gust</dt><dd>Station wind is BOM's 10-minute mean with the peak gust in that period. BOM does not publish lulls here, so none are shown.</dd>
       <dt>Direction</dt><dd>Where the wind comes from, in degrees true. Veering is clockwise, backing is anticlockwise. Shifts are withheld below 5 kt.</dd>
       <dt>Stale</dt><dd>A station reading older than 30 minutes. Trends stop until it recovers.</dd>
-      <dt>Models</dt><dd>Four national-centre models by way of Open-Meteo. Their grid cells are 9–25 km wide, so they miss local funnelling and shadows. BOM's written forecast is a person's judgement and often differs.</dd>
+      <dt>Models</dt><dd>Four national-centre models by way of Open-Meteo. Their grid cells are 9–13 km wide, so they miss local funnelling and shadows. <b>Middle</b> is this app's own sum: the median speed and average direction of the models each hour. It is not a forecast from any weather service. BOM's written forecast is a person's judgement and often differs.</dd>
       <dt>High or inland stations</dt><dd>A station well above the sea or away from the water often reads differently from the course. North Head, in Sydney, stands 90 m up.</dd>
       <dt>Tide</dt><dd>Sydney shows official predictions at Fort Denison above gauge zero. Elsewhere the curve comes from an ocean model, measured from mean sea level, so it is approximate and not for depths. Neither is tidal current.</dd>
       <dt>Not shown</dt><dd>Club station wind, measured tide level, tidal current, lightning and radar images: no authorised feed is connected.</dd></dl>

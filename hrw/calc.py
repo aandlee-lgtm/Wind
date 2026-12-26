@@ -135,6 +135,43 @@ def agreement(by_model, start, end):
                 speed_t=spread_t, dir_spread=max(arcs))
 
 
+def blend(by_model, least=3):
+    """Middle of the models hour by hour: median mean and gust, wind-weighted mean direction, and the range.
+    Hours with fewer than `least` models are left out, never filled."""
+    times = {}
+    for rows in by_model.values():
+        for r in rows:
+            if r.get("wind") is not None:
+                times.setdefault(r["t"], []).append(r)
+    out = []
+    for t, rs in sorted(times.items()):
+        if len(rs) < least:
+            continue
+        ws, gs, ds = [r["wind"] for r in rs], [r["gust"] for r in rs if r.get("gust") is not None], [r for r in rs if r.get("dir") is not None]
+        out.append(dict(t=t, n=len(rs), wind=median(ws), gust=median(gs) if len(gs) >= least else None,
+                        dir=vector_mean([r["dir"] for r in ds], [r["wind"] for r in ds]) if ds else None, lo=min(ws), hi=max(ws)))
+    return out
+
+
+def afternoons(rows, tz, now, first=12, last=18):
+    """One line per local day from blend() rows, for days whose whole afternoon is covered and not over."""
+    days = {}
+    for r in rows:
+        d = local(r["t"], tz)
+        if first <= d.hour <= last:
+            days.setdefault(d.strftime("%Y-%m-%d"), []).append(r)
+    out = []
+    for date, rs in sorted(days.items()):
+        if len(rs) != last - first + 1 or rs[-1]["t"] <= now:
+            continue
+        ds = [r for r in rs if r["dir"] is not None]
+        out.append(dict(date=date, t=rs[0]["t"], wind_min=min(r["wind"] for r in rs), wind_max=max(r["wind"] for r in rs),
+                        lo=min(r["lo"] for r in rs), hi=max(r["hi"] for r in rs), models=min(r["n"] for r in rs),
+                        spread=median(r["hi"] - r["lo"] for r in rs),
+                        dir=vector_mean([r["dir"] for r in ds], [r["wind"] for r in ds]) if ds else None))
+    return out
+
+
 def day_bins(samples, day_start, h0, h1, step=1800):
     """Share of half-hour bins between local hours h0 and h1 holding at least one sample."""
     a, b = day_start + h0 * 3600, day_start + h1 * 3600

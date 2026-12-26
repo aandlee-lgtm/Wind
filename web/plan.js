@@ -1,4 +1,4 @@
-import {S, D, save, api, $, $$, esc, hm, when, dayName, isoDay, unit, conv, spd, signed, point, deg, color, station, areaName, where, now, say} from './core.js';
+import {S, D, save, api, $, $$, esc, hm, when, dayName, isoDay, unit, conv, spd, signed, point, deg, arrow, color, station, areaName, where, nearestArea, now, say} from './core.js';
 import {chart, legend} from './charts.js';
 import {spreadPts, tidePanel} from './now.js';
 
@@ -35,20 +35,42 @@ async function load() {
 }
 const arc = s => s.dir_from == null ? '–' : s.dir_width < 1 ? deg(s.dir_from) : `${deg(s.dir_from)} to ${deg(s.dir_to)}`;
 
+// Every model on one shared clock, so an hour can be read straight down.
+function sideBySide(s, f) {
+  const hour = t => +hm(t).slice(0, 2), day = f.middle.length ? f.middle : Object.values(f.models)[0]?.rows || [];
+  const ts = day.map(r => r.t).filter(t => isoDay(t) === S.plan.date && hour(t) >= 6 && hour(t) <= 20);
+  if (!ts.length) return '';
+  const c = D.state.areas[nearestArea()], on = t => t >= s.start && t <= s.end ? ' class="on"' : '';
+  const line = (name, note, rows, cell, cls = '') => { const by = Object.fromEntries(rows.map(r => [r.t, r])); return `<tr class="${cls}"><th>${name}<small>${note}</small></th>${ts.map(t => `<td${on(t)}>${by[t] ? cell(by[t]) : '–'}</td>`).join('')}</tr>`; };
+  const wind = r => `${arrow(r.dir)} <b>${spd(r.wind)}</b><small>${r.gust == null ? '–' : spd(r.gust)}</small>`;
+  return `<section class="wide"><h2>Models side by side <small>${dayName(ts[0])}, mean with gust below, ${unit()}</small></h2><div class="scroll sbs" tabindex="0" role="region" aria-label="Models side by side, scrolls sideways"><table class="num"><thead><tr><th></th>${ts.map(t => `<th>${hm(t)}</th>`).join('')}</tr></thead><tbody>
+    ${f.middle.length ? line('Middle', 'median', f.middle, wind, 'mid') + line('Range', 'lowest to highest', f.middle, r => `${spd(r.lo)}–${spd(r.hi)}`) : ''}
+    ${Object.entries(f.models).map(([k, m]) => line(esc(m.name), `${D.state.model_km?.[k] ?? '–'} km grid`, m.rows, wind)).join('')}</tbody></table></div>
+    <p class="dim">Shaded hours are your window. Middle is this app's own sum, not a weather service's forecast. BOM's finer local model is not available to this app: <a href="https://www.windy.com/multimodel/${c.lat.toFixed(3)}/${c.lon.toFixed(3)}" target="_blank" rel="noopener noreferrer">compare it on Windy</a>.</p></section>`;
+}
+
+function ahead(f) {
+  const days = f.afternoons.filter(a => a.date <= isoDay(now() + 6 * 86400));  // the dates the form offers
+  if (!days.length) return '';
+  return `<section><h2>Afternoons ahead <small>about noon to 6 pm, ${unit()}</small></h2><table class="num pick"><thead><tr><th>Day</th><th>Middle</th><th>From</th><th>All models</th><th>Usual gap</th></tr></thead><tbody>${days.map(a => `<tr class="${a.date === S.plan.date ? 'on' : ''}"><th><button type="button" data-d="${a.date}">${dayName(a.t)}</button></th><td><b>${spd(a.wind_min)}–${spd(a.wind_max)}</b></td><td>${point(a.dir)}</td><td>${spd(a.lo)}–${spd(a.hi)}</td><td>${spd(a.spread)}</td></tr>`).join('')}</tbody></table><p class="dim">Usual gap is the middle hour's difference between the highest and lowest model. A small gap means the models agree, not that they are right.</p></section>`;
+}
+
 function paint(box, s, f) {
-  const ms = Object.entries(s.summaries), nm = k => D.state.models[k], w = s.warnings, st = station(s.station), row = (n, g) => `<tr><th>${n}</th>${ms.map(([k, x]) => `<td class="${k === s.primary ? 'on' : ''}">${g(x)}</td>`).join('')}</tr>`;
+  const ms = Object.entries(s.summaries), nm = k => D.state.models[k], w = s.warnings, st = station(s.station), row = (n, g) => `<tr><th>${n}</th>${s.middle ? `<td>${g(s.middle)}</td>` : ''}${ms.map(([k, x]) => `<td class="${k === s.primary ? 'on' : ''}">${g(x)}</td>`).join('')}</tr>`;
   const key = s.zone_key, op = s.official?.[key]?.periods.filter(p => p.start < s.end && p.end > s.start) || [];
   box.innerHTML = `<section class="wide"><h2>${areaName()}, ${when(s.start)} to ${hm(s.end)}</h2>
     ${w.status !== 'ok' ? '<p class="flag grey">Warning feed unavailable. Check BOM before launching.</p>' : w.items.map(x => `<p class="flag red">Warning: ${esc(x.title)}, ${esc(x.areas.join(', ') || 'see official text')}</p>`).join('')}
     ${s.flags.map(x => `<p class="flag amber">Review: ${esc(x)}</p>`).join('')}
     ${op.map(p => `<div class="bom"><b>BOM, ${esc(s.official[key].area)}</b> <small>issued ${when(s.official[key].issued)}</small><p>${esc(p.winds)}</p><p>${esc(p.weather)}</p></div>`).join('')}<div id="pc"></div>
     ${legend([[`${nm(s.primary)} mean`, 'var(--ink)'], ['Gust', 'var(--gust)', 'dash'], ['Range of models', 'var(--range)', 'box'], ...(s.observed.length ? [[`${st.short} measured`, color(st.id)]] : [])])}</section>
-    <section><h2>In your window <small>${ms.length} models</small></h2>${ms.length ? `<div class="scroll"><table class="num"><thead><tr><th></th>${ms.map(([k]) => `<th>${esc(nm(k))}</th>`).join('')}</tr></thead><tbody>
+    ${sideBySide(s, f)}
+    <section><h2>In your window <small>${ms.length} models</small></h2>${ms.length ? `<div class="scroll"><table class="num"><thead><tr><th></th>${s.middle ? '<th>Middle</th>' : ''}${ms.map(([k]) => `<th>${esc(nm(k))}</th>`).join('')}</tr></thead><tbody>
       ${row(`Mean, ${unit()}`, x => `<b>${spd(x.wind_min)}–${spd(x.wind_max)}</b>`)}${row(`Peak gust, ${unit()}`, x => spd(x.gust_max))}${row('Direction', x => `${point(x.dir_mean)} <small>${arc(x)}</small>`)}${row('Net shift', x => x.net_shift == null ? '–' : signed(x.net_shift) + '°')}
       ${row('Biggest hourly shift', x => x.max_step == null ? '–' : `${signed(x.max_step)}° <small>by ${hm(x.max_step_t)}</small>`)}${row('Rain chance', x => x.pop_max == null ? '–' : x.pop_max + '%')}${row('Pressure', x => x.pres_change == null ? '–' : `${signed(x.pres_change, y => y.toFixed(1))} hPa`)}</tbody></table></div>
-      ${s.agreement ? `<p>Models differ by up to <b>${spd(s.agreement.speed_spread)} ${unit()}</b> (at ${hm(s.agreement.speed_t)}) and <b>${Math.round(s.agreement.dir_spread)}°</b>.</p>` : ''}<p class="dim">Model wind is hourly; gust is the peak of the hour before. Grid cells are 9–25 km wide.</p>` : '<p class="empty">No model covers this window</p>'}
+      ${s.agreement ? `<p>Models differ by up to <b>${spd(s.agreement.speed_spread)} ${unit()}</b> (at ${hm(s.agreement.speed_t)}) and <b>${Math.round(s.agreement.dir_spread)}°</b>.</p>` : ''}<p class="dim">Model wind is hourly; gust is the peak of the hour before. Grid cells are 9–13 km wide.</p>` : '<p class="empty">No model covers this window</p>'}
       ${s.sun ? `<p>Sunrise ${hm(s.sun.rise)}, sunset ${hm(s.sun.set)}${s.end > s.sun.set ? '. <b>Finishes after sunset.</b>' : ''}</p>` : ''}</section>
     <section><h2>Other start times <small>${esc(nm(s.primary))}, ${(s.end - s.start) / 3600} h</small></h2>${s.windows.length ? `<table class="num pick"><thead><tr><th>Start</th><th>Mean</th><th>Gust</th><th>From</th><th>Shift</th><th>Rain</th></tr></thead><tbody>${s.windows.map(x => `<tr class="${x.start === s.start ? 'on' : ''}"><th><button type="button" data-s="${hm(x.start)}">${hm(x.start)}</button></th><td>${spd(x.wind_min)}–${spd(x.wind_max)}</td><td>${spd(x.gust_max)}</td><td>${point(x.dir_mean)}</td><td>${x.net_shift == null ? '–' : signed(x.net_shift) + '°'}</td><td>${x.pop_max ?? '–'}%</td></tr>`).join('')}</tbody></table><p class="dim">Figures only. No window is rated safe.</p>` : '<p class="empty">No start times left this day</p>'}</section>
+    ${ahead(f)}
     ${s.waves ? `<section><h2>${D.state.venue === 'sydney' ? 'Offshore sea' : 'Sea state'} <small>model point ${s.waves.grid.lat.toFixed(2)}, ${s.waves.grid.lon.toFixed(2)}</small></h2><table class="num"><thead><tr><th></th><th>Total</th><th>Swell</th><th>Period</th><th>From</th></tr></thead><tbody>${s.waves.rows.map(r => `<tr><th>${hm(r.t)}</th><td>${r.hs.toFixed(1)} m</td><td>${r.swell?.toFixed(1) ?? '–'} m</td><td>${r.swell_tp?.toFixed(0) ?? '–'} s</td><td>${point(r.swell_dir)}</td></tr>`).join('')}</tbody></table><p class="dim">${esc(s.waves.note)}</p></section>` : ''}
     <section><h2>Briefing</h2><div class="bar"><button type="button" id="cp">Copy</button>${navigator.share ? '<button type="button" id="sh">Share</button>' : ''}<button type="button" id="pr">Print</button></div><pre id="bt">Preparing…</pre></section>`;
   const x0 = s.start - 3600, x1 = s.end + 3600, m = f.models[s.primary] || Object.values(f.models)[0], n = now(), col = k => (m?.rows || []).map(r => [r.t, r[k] == null ? null : conv(r[k])]);
@@ -59,6 +81,8 @@ function paint(box, s, f) {
   if (s.tide.status === 'ok') panels.push(tidePanel(s.tide, 80));
   chart($('#pc'), {x0, x1, band: [s.start, s.end], label: 'Planned window with an hour either side', panels});
   $$('[data-s]', box).forEach(b => b.onclick = () => { save({plan: {...S.plan, start: b.dataset.s}}); $('[name=start]').value = b.dataset.s; load(); });
+  $$('[data-d]', box).forEach(b => b.onclick = () => { save({plan: {...S.plan, date: b.dataset.d}}); $('[name=date]').value = b.dataset.d; load(); });
+  const first = $('.sbs td.on', box); if (first) $('.sbs', box).scrollLeft = Math.max(0, first.offsetLeft - $('.sbs th', box).offsetWidth - 40);
   api('briefing', params()).then(b => {
     const t = $('#bt'); if (!t || s !== last) return; t.textContent = b.text;
     $('#cp').onclick = async e => { try { await navigator.clipboard.writeText(b.text); e.target.textContent = 'Copied'; say('Briefing copied'); } catch { getSelection().selectAllChildren(t); e.target.textContent = 'Selected, press copy'; } };

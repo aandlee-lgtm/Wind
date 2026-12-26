@@ -31,7 +31,7 @@ Restart the app. The importer refuses a table with missing days or highs and low
 | View | Answers |
 |---|---|
 | Now | What the wind is doing, where, how it is changing, the next 12 hours, tide and warnings |
-| Plan | Your date, start and duration: four models, BOM's written forecast, tide, your own limits, a copyable briefing |
+| Plan | Your date, start and duration: four models side by side with their middle and range, the afternoons ahead, BOM's written forecast, tide, your own limits, a copyable briefing |
 | Map | Measured and model wind in place, a model time slider, your own pin |
 | History | Hourly heatmap, time-of-day curves, wind rose, sea-breeze arrival, model error |
 

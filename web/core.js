@@ -1,8 +1,9 @@
 // Shared state, formatting and fetching.
-const DEFAULTS = {club: 'RSYS', recent: [], venue: 'sydney', tz: 'Australia/Sydney', area: null, profile: 'dinghy', unit: 'kn', theme: 'auto', model: 'ecmwf_ifs025', hours: 3, principal: null, pin: null,
+const DEFAULTS = {club: 'RSYS', recent: [], venue: 'sydney', tz: 'Australia/Sydney', area: null, profile: 'dinghy', unit: 'kn', theme: 'auto', model: 'ecmwf_ifs', hours: 3, principal: null, pin: null,
   hidden: [], poll: 60, limits: {}, plan: {start: '13:00', minutes: 180}, hist: {station: null, days: 3, lo: null, hi: null, min_kt: 8, persist: 60}};
 export const S = {...DEFAULTS};
 try { Object.assign(S, JSON.parse(localStorage.hrw || '{}')); } catch { /* defaults apply */ }
+if (S.model === 'ecmwf_ifs025') S.model = 'ecmwf_ifs';  // same centre, finer grid
 export const save = patch => { Object.assign(S, patch); try { localStorage.hrw = JSON.stringify(S); } catch { /* private mode */ } };
 export const D = {state: null, series: null, forecast: null, offline: false, skew: 0};
 

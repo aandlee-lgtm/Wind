@@ -107,6 +107,27 @@ class Session(unittest.TestCase):
         self.assertEqual((a["models"], a["hours"], a["speed_spread"], a["dir_spread"]), (2, 3, 4, 30))
         self.assertIsNone(calc.agreement(dict(a=self.rows), 0, 9999))
 
+    def test_middle_of_models(self):
+        three = {str(i): [dict(t=0, wind=w, gust=w + 5, dir=d)] for i, (w, d) in enumerate([(8, 350), (10, 10), (30, 0)])}
+        b, = calc.blend(three)
+        self.assertEqual((b["wind"], b["gust"], b["lo"], b["hi"], b["n"]), (10, 15, 8, 30, 3))
+        self.assertLess(abs(calc.delta(0, b["dir"])), 3)
+
+    def test_middle_needs_three_models(self):
+        two = {k: [dict(t=0, wind=8, gust=None, dir=0)] for k in "ab"}
+        self.assertEqual(calc.blend(two), [])
+        two["c"] = [dict(t=0, wind=None, gust=None, dir=None), dict(t=3600, wind=9, gust=None, dir=0)]
+        self.assertEqual(calc.blend(two), [])
+        two["c"][0]["wind"] = 9
+        self.assertIsNone(calc.blend(two)[0]["gust"])
+
+    def test_afternoons_only_when_complete(self):
+        noon = to_utc("2026-12-26", "12:00")
+        rows = calc.blend({k: [dict(t=noon + i * 3600, wind=10 + i + n, gust=None, dir=225) for i in range(30)] for n, k in enumerate("abc")})
+        a, = calc.afternoons(rows, calc.SYDNEY, noon)
+        self.assertEqual((a["date"], a["wind_min"], a["wind_max"], a["lo"], a["hi"], a["spread"], round(a["dir"])), ("2026-12-26", 11, 17, 10, 18, 2, 225))
+        self.assertEqual(calc.afternoons(rows, calc.SYDNEY, noon + 6 * 3600), [])
+
 
 class Onset(unittest.TestCase):
     day = to_utc("2026-12-20", "00:00")
