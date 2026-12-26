@@ -18,10 +18,10 @@ export function render(v) {
 
 async function load() {
   const me = ++seq;
-  const [h, s, f] = await Promise.allSettled([api('history', S.hist), api('similar', {station: S.hist.station}), api('verification')]);
+  const [h, s] = await Promise.allSettled([api('history', S.hist), api('similar', {station: S.hist.station})]);
   if (me !== seq || !$('#ho')) return;
   if (!h.value) { $('#ho').innerHTML = '<p class="empty">History could not be loaded</p>'; return; }
-  paint($('#ho'), h.value, s.value, f.value);
+  paint($('#ho'), h.value, s.value);
 }
 
 const hours = d => [...Array(Math.round((d.end - d.day) / 3600))].map((_, i) => {
@@ -46,7 +46,7 @@ function rose(rows) {
 }
 const mins = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 
-function paint(box, h, sim, ver) {
+function paint(box, h, sim) {
   const st = station(h.station), q = h.summary, sec = h.sector;
   box.innerHTML = `<section class="wide"><h2>${esc(st.name)}, hour by hour <small>measured, archive from ${h.archive_from ? dayName(h.archive_from) : '–'}</small></h2>${heat(h.days)}</section>
     <section class="wide"><h2>Same time of day <small>mean, ${unit()}</small></h2><div id="tod"></div><div class="legend"><span><i style="--c:var(--accent)"></i>Today</span><span><i style="--c:var(--past)"></i>Earlier days</span></div></section>
@@ -54,8 +54,7 @@ function paint(box, h, sim, ver) {
     <section><h2>Sea-breeze arrival</h2><p>${sec.lo == null || sec.hi == null ? 'Open <b>Sea-breeze definition</b> above and enter the sector the breeze comes from on this coast.' : q.median == null ? `<b>${q.onsets}</b> arrivals on <b>${q.adequate}</b> of ${q.total} well-sampled days. A typical time needs five arrivals.` : `Median <b>${mins(q.median)}</b>, range ${mins(q.range[0])}–${mins(q.range[1])}, from ${q.onsets} arrivals on ${q.adequate} of ${q.total} well-sampled days.`}</p>
       <table class="num"><thead><tr><th>Day</th><th>Arrival</th><th>Coverage</th></tr></thead><tbody>${h.days.map(d => `<tr><th>${dayName(d.day)}</th><td>${d.onset ? `<b>${hm(d.onset)}</b>` : esc(d.status)}</td><td>${Math.round(d.coverage * 100)}%</td></tr>`).join('')}</tbody></table>
       <p class="dim" ${sec.lo == null || sec.hi == null ? 'hidden' : ''}>First shift into ${deg(sec.lo)}–${deg(sec.hi)} between 08:00 and 20:00 at ${sec.min_kt} kt or more, held ${sec.persist_min} min. A chosen sector: gradient winds from there count too, and sea breezes from elsewhere do not.</p></section>
-    <section><h2>Days like this morning</h2>${!sim ? '<p class="empty">Unavailable</p>' : sim.matches.length ? `<table class="num"><thead><tr><th>Day</th><th>7–10 am</th><th>Afternoon</th><th>Peak gust</th></tr></thead><tbody>${sim.matches.map(m => `<tr><th>${dayName(m.day)}</th><td>${spd(m.wind)} ${point(m.dir)}</td><td>${spd(m.pm_wind)} ${point(m.pm_dir)}</td><td>${spd(m.pm_gust)}</td></tr>`).join('')}</tbody></table><p class="dim">What followed on similar mornings. Not a forecast.</p>` : sim.available < sim.needed ? `<p>Needs ${sim.needed} sampled mornings. The archive holds <b>${sim.available}</b> so far.</p>` : '<p>This morning is not yet sampled well enough to compare.</p>'}</section>
-    <section class="wide"><h2>Model error against stations <small>forecasts held ${ver?.lead_hours ?? 6} h or more ahead, last 30 days</small></h2>${ver?.rows.some(r => r.wind.n) ? `<div class="scroll"><table class="num"><thead><tr><th>Model</th><th>Station</th><th>Mean, kt</th><th>Gust, kt</th><th>Direction</th><th>Hours</th></tr></thead><tbody>${ver.rows.filter(r => r.wind.n).map(r => `<tr><th>${esc(r.model)}</th><td>${esc(r.station)}</td><td>${r.wind.mae}</td><td>${r.gust.mae ?? '–'}</td><td>${r.dir.mae == null ? '–' : r.dir.mae + '°'}</td><td>${r.wind.n}${r.wind.n < 48 ? ' <small>too few to rank</small>' : ''}</td></tr>`).join('')}</tbody></table></div><p class="dim">Mean absolute error. Only forecasts stored before the hour they describe are scored.</p>` : '<p>No scores yet. The first appear about six hours after collection starts.</p>'}</section>`;
+    <section><h2>Days like this morning</h2>${!sim ? '<p class="empty">Unavailable</p>' : sim.matches.length ? `<table class="num"><thead><tr><th>Day</th><th>7–10 am</th><th>Afternoon</th><th>Peak gust</th></tr></thead><tbody>${sim.matches.map(m => `<tr><th>${dayName(m.day)}</th><td>${spd(m.wind)} ${point(m.dir)}</td><td>${spd(m.pm_wind)} ${point(m.pm_dir)}</td><td>${spd(m.pm_gust)}</td></tr>`).join('')}</tbody></table><p class="dim">What followed on similar mornings. Not a forecast.</p>` : sim.available < sim.needed ? `<p>Needs ${sim.needed} sampled mornings. The archive holds <b>${sim.available}</b> so far.</p>` : '<p>This morning is not yet sampled well enough to compare.</p>'}</section>`;
   const t0 = h.days.at(-1).day, series = h.days.map((d, i) => ({name: dayName(d.day), color: i === h.days.length - 1 ? 'var(--accent)' : 'var(--past)', w: i === h.days.length - 1 ? 2.5 : 1.25, pts: d.rows.map(r => [r.t - d.day + t0, conv(r.wind)])}));
   chart($('#tod'), {x0: t0, x1: h.days.at(-1).end, label: 'Mean wind by time of day', panels: [{title: '', h: 150, floor: conv(15), series, fmt: v => S.unit === 'ms' ? v.toFixed(1) : Math.round(v), unit: unit()}]});
 }

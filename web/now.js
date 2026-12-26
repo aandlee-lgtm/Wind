@@ -54,8 +54,8 @@ export const spreadPts = (models, x0, x1) => {
   Object.values(models).forEach(m => m.rows.forEach(r => { if (r.t >= x0 && r.t <= x1) (by[r.t] ||= []).push(r.wind); }));
   return Object.entries(by).filter(([, v]) => v.length > 1).map(([t, v]) => [+t, conv(Math.min(...v)), conv(Math.max(...v))]).sort((a, b) => a[0] - b[0]);
 };
-// The model chosen in Settings, else the middle, else whatever is held.
-export const pickModel = (f = D.forecast) => S.model !== 'middle' && f?.models?.[S.model] || (f?.middle?.length ? {name: 'Middle of the models', rows: f.middle} : Object.values(f?.models || {})[0]);
+// The model chosen in Settings, else the blend, else whatever is held.
+export const pickModel = (f = D.forecast) => S.model !== 'blend' && f?.models?.[S.model] || (f?.blend?.length ? {name: 'Weighted blend', rows: f.blend} : Object.values(f?.models || {})[0]);
 
 function tide() {
   const t = D.state.tide;

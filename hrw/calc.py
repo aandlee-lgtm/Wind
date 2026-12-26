@@ -9,6 +9,8 @@ from .config import SYDNEY
 KMH_PER_KT = 1.852
 MS_PER_KT = 1852 / 3600
 POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+START_HOURS = 24  # hours of equal treatment every model is given before its own record counts
+FADE_KM = 3      # distance over which a station's say in the weights falls to about a third
 LIGHT_KT = 5  # below this, direction is reported but shift claims are withheld
 
 
@@ -136,25 +138,26 @@ def agreement(by_model, start, end):
                 speed_t=spread_t, dir_spread=max(arcs))
 
 
-def blend(by_model, least=3):
-    """Middle of the models hour by hour: median of each value, wind-weighted mean direction, and the wind range.
+def blend(by_model, least=3, weights=None):
+    """The models averaged hour by hour, each counted by its weight (equal if none), with the wind range.
     Hours with fewer than `least` models are left out, never filled, and so is any value fewer than `least` supply."""
     times = {}
-    for rows in by_model.values():
+    for m, rows in by_model.items():
         for r in rows:
             if r.get("wind") is not None:
-                times.setdefault(r["t"], []).append(r)
+                times.setdefault(r["t"], []).append((weights[m] if weights else 1, r))
+    mean = lambda have: sum(w * x for w, x in have) / sum(w for w, _ in have)
     out = []
     for t, rs in sorted(times.items()):
         if len(rs) < least:
             continue
-        ws, ds = [r["wind"] for r in rs], [r for r in rs if r.get("dir") is not None]
+        ws, ds = [r["wind"] for _, r in rs], [(w, r) for w, r in rs if r.get("dir") is not None]
         mid = {}
         for k in ("gust", "pop", "rain", "pres", "temp", "uv", "vis"):
-            have = [r[k] for r in rs if r.get(k) is not None]
-            mid[k] = median(have) if len(have) >= least else None
-        out.append(dict(mid, t=t, n=len(rs), wind=median(ws),
-                        dir=vector_mean([r["dir"] for r in ds], [r["wind"] for r in ds]) if ds else None, lo=min(ws), hi=max(ws)))
+            have = [(w, r[k]) for w, r in rs if r.get(k) is not None]
+            mid[k] = mean(have) if len(have) >= least else None
+        out.append(dict(mid, t=t, n=len(rs), wind=mean([(w, r["wind"]) for w, r in rs]),
+                        dir=vector_mean([r["dir"] for _, r in ds], [w * r["wind"] for w, r in ds]) if ds else None, lo=min(ws), hi=max(ws)))
     return out
 
 
@@ -173,9 +176,9 @@ def swing(rows, within=3 * 3600, least=30):
     return best
 
 
-def window_facts(middle, by_model, start, end):
-    """What the models' middle does across a window, how far apart the models are, and who stands out."""
-    rows = [r for r in middle if start <= r["t"] <= end]
+def window_facts(blended, by_model, start, end):
+    """What the blend does across a window, how far apart the models are, and who stands out."""
+    rows = [r for r in blended if start <= r["t"] <= end]
     if not rows:
         return None
     peak = max(rows, key=lambda r: r["wind"])
@@ -201,7 +204,7 @@ def top_knots(text):
 
 
 def moved(old, new, start, end):
-    """Average change in the middle between two issues, over hours both cover. None without at least two."""
+    """Average change in the blend between two issues, over hours both cover. None without at least two."""
     before = {r["t"]: r for r in old}
     pairs = [(before[r["t"]], r) for r in new if start <= r["t"] <= end and r["t"] in before]
     if len(pairs) < 2:
@@ -284,14 +287,43 @@ def onset_summary(days, tz=SYDNEY):
     return out
 
 
-def verify(pairs):
-    """pairs: dicts with fw/ow (speed), fg/og (gust), fd/od (direction)."""
-    def mae(xs):
-        return dict(n=len(xs), mae=round(sum(xs) / len(xs), 1)) if xs else dict(n=0, mae=None)
-    ok = lambda p, *k: all(p.get(x) is not None for x in k)
-    return dict(wind=mae([abs(p["fw"] - p["ow"]) for p in pairs if ok(p, "fw", "ow")]),
-                gust=mae([abs(p["fg"] - p["og"]) for p in pairs if ok(p, "fg", "og")]),
-                dir=mae([abs(delta(p["fd"], p["od"])) for p in pairs if ok(p, "fd", "od", "ow") and p["ow"] >= LIGHT_KT]))
+def km(a, b):
+    """Distance between two dicts holding lat and lon. Flat-earth, good to well under 1% at these ranges."""
+    y, x = math.radians(b["lat"] - a["lat"]), math.radians(b["lon"] - a["lon"]) * math.cos(math.radians((a["lat"] + b["lat"]) / 2))
+    return math.hypot(x, y) * 6371
+
+
+def say(dist, hours):
+    """How much a station's record counts at a place this many km away."""
+    return math.exp(-dist / FADE_KM) * min(hours, 336)
+
+
+def weights(scores, models):
+    """Share of the blend for each model, adding to 1. scores: one dict(km, errors={model: (mean abs error, hours)}) per station.
+    Tested on 90 stations: local scores cut the error by about a tenth beside the station and by almost nothing past 12 km,
+    so a station's say fades with distance and every model starts from the same error."""
+    pooled = [e for s in scores for e, n in s["errors"].values() if n]
+    if not pooled:
+        return {m: 1 / len(models) for m in models}
+    prior, out = sum(pooled) / len(pooled), {}
+    for m in models:
+        num, den = START_HOURS * prior, START_HOURS
+        for s in scores:
+            e, n = s["errors"].get(m, (0, 0))
+            if n:
+                num, den = num + say(s["km"], n) * e, den + say(s["km"], n)
+        out[m] = max(num / den, 0.5) ** -4
+    total = sum(out.values())
+    return {m: w / total for m, w in out.items()}
+
+
+def score(pairs):
+    """Forecast rows against readings [(forecast, reading)]: mean speed error, whether it runs strong or light, and direction error."""
+    if not pairs:
+        return None
+    d = [f["wind"] - o["wind"] for f, o in pairs]
+    turn = [abs(delta(f["dir"], o["dir"])) for f, o in pairs if None not in (f["dir"], o["dir"]) and o["wind"] >= LIGHT_KT]
+    return dict(n=len(d), wind=sum(map(abs, d)) / len(d), bias=sum(d) / len(d), dir=sum(turn) / len(turn) if turn else None)
 
 
 def tide_state(events, now):

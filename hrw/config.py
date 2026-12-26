@@ -22,6 +22,7 @@ BOM_STATES = {"N": "nsw", "V": "vic", "Q": "qld", "S": "sa", "W": "wa", "T": "ta
 BOM_OBS = "ID{}60920.xml"      # one file per state, latest reading at every station
 BOM_HISTORY = "ID{}60910.tgz"  # one archive per state, last 72 hours
 OM_FORECAST = "https://api.open-meteo.com/v1/forecast"
+OM_PAST = "https://previous-runs-api.open-meteo.com/v1/forecast"  # what each model said a day before
 OM_MARINE = "https://marine-api.open-meteo.com/v1/marine"
 OM_META = "https://api.open-meteo.com/data/{}/static/meta.json"
 
@@ -49,10 +50,13 @@ MODELS = {
     "gfs_global": dict(name="NOAA GFS", meta="ncep_gfs013", km=13),
     "icon_global": dict(name="DWD ICON", meta="dwd_icon_global_native", km=13),
     "ukmo_global_deterministic_10km": dict(name="UK Met Office", meta="ukmo_global_deterministic_10km", km=10),
+    "gem_global": dict(name="Canada GEM", meta=None, km=15),  # its published run time is months old, so it is not shown
+    "meteofrance_arpege_world": dict(name="ARPEGE", meta="meteofrance_arpege_world025", km=25),
+    "ecmwf_aifs025_single": dict(name="ECMWF AI", meta="ecmwf_aifs025_single", km=28),
 }
 DEFAULT_MODEL = "ecmwf_ifs"
-RENAMED_MODELS = {"ecmwf_ifs025": "ecmwf_ifs"}  # phones may still hold the old choice
-MIN_BLEND = 3  # fewest models that can have a middle
+RENAMED_MODELS = {"ecmwf_ifs025": "ecmwf_ifs", "middle": "blend"}  # phones may still hold the old choice
+MIN_BLEND = 3  # fewest models that can be blended
 FC_VARS = ["wind_speed_10m", "wind_gusts_10m", "wind_direction_10m", "precipitation_probability",
            "precipitation", "pressure_msl", "temperature_2m", "uv_index", "visibility"]
 OFFSHORE = dict(lat=-33.85, lon=151.40, name="Offshore, east of Sydney Heads")
@@ -64,9 +68,12 @@ SCHEDULE = {
     "bom_warnings": dict(name="BOM warnings", scope="state", every=300, stale=1800),
     "bom_forecast": dict(name="BOM written marine forecast", scope="state", every=900, stale=7200),
     "models": dict(name="Open-Meteo weather models", scope="venue", every=1800, stale=7200),
+    "skill": dict(name="Open-Meteo past forecasts, for accuracy", scope="venue", every=21600, stale=172800),
     "marine": dict(name="Open-Meteo waves and sea level", scope="venue", every=3600, stale=14400),
     "bom_history": dict(name="BOM 72-hour archive", scope="state", every=43200, stale=172800),
 }
+SKILL_DAYS = 14      # readings and day-old forecasts compared to score each model
+SKILL_MAX_HEIGHT_M = 60
 MAX_VENUES = 12            # clubs collected at once; the least recently opened is dropped first
 VENUE_IDLE_S = 14 * 86400  # a club nobody opens for this long stops being collected
 NSW_TIDE_PAGE = ("https://www.nsw.gov.au/driving-boating-and-transport/boating-and-marine/using-waterways-boating-and-"

@@ -135,3 +135,12 @@ class Models(unittest.TestCase):
             openmeteo.parse_forecast(self.payload(unit="km/h"))
         with self.assertRaises(ValueError):
             openmeteo.parse_forecast(self.payload(**{m: [None, None] for m in openmeteo.config.MODELS}))
+
+    def test_past_forecasts(self):
+        k = "wind_%s_10m_previous_day1_"
+        h = dict(time=["2026-12-25T00:00", "2026-12-25T01:00"], **{k % "speed" + "gfs_global": [9, None], k % "direction" + "gfs_global": [90, None]})
+        with mock.patch.object(openmeteo, "get", return_value=dict(hourly=h, hourly_units={k % "speed" + "gfs_global": "kn"})):
+            got, = openmeteo.fetch_past([dict(lat=0, lon=0)], "sea", 14)
+        self.assertEqual({m: [r[1:] for r in rows] for m, rows in got.items()}, dict(gfs_global=[(9, 90)]))
+        with mock.patch.object(openmeteo, "get", return_value=dict(hourly=dict(time=[]), hourly_units={})), self.assertRaises(ValueError):
+            openmeteo.fetch_past([dict(lat=0, lon=0)], "sea", 14)

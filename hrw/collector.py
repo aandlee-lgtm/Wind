@@ -106,6 +106,14 @@ class Collector:
         known = [r for r in runs.values() if r]
         return max(known) if known else None
 
+    def skill(self, now, vid):
+        """What each model said a day ahead at the club's stations, to be scored against what they measured."""
+        v = config.venue(vid)
+        near = {s: x for s, x in v["stations"].items() if x["height_m"] < config.SKILL_MAX_HEIGHT_M} or v["stations"]
+        for sid, got in zip(near, openmeteo.fetch_past(list(near.values()), v["cell"], config.SKILL_DAYS)):
+            for model, rows in got.items():
+                self.db.put_past(sid, model, rows)
+
     def marine(self, now, vid):
         v = config.venue(vid)
         self.db.put_doc("marine:" + vid, openmeteo.fetch_marine(v["marine"], v["sea_level"]), now)

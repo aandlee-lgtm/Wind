@@ -7,7 +7,7 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 | # | Requirement | Result |
 |---|---|---|
 | 1 | Live observations | Met. Five Sydney stations, and up to five near each other club |
-| 2 | Forecast for area and window | Met. Four models, their middle and range, plus BOM's written forecasts |
+| 2 | Forecast for area and window | Met. Seven models, their weighted blend and range, plus BOM's written forecasts |
 | 3 | Tide events | Sydney: official, to June 2027; every new install must import the PDF. Elsewhere: ocean model, marked approximate |
 | 4 | Official warnings | Met. Unknown status is shown as unknown |
 | 5 | Interface validation | Mostly met. See "Not tested" |
@@ -17,8 +17,8 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 
 ## Test results
 
-- Automated: 84 of 84 pass (36 calculation, 17 adapter, 31 service and HTTP).
-- `tools.verify_live`: 7 of 7 pass for Sydney, Seacliff, Royal Brighton, Royal Perth, Royal Queensland, Hobart, Darwin and Canberra. The other clubs were checked for complete settings, not on live data.
+- Automated: 88 of 88 pass (37 calculation, 18 adapter, 33 service and HTTP).
+- `tools.verify_live`: 8 of 8 pass for Sydney and Seacliff. Before the accuracy check was added, 7 of 7 passed for Royal Brighton, Royal Perth, Royal Queensland, Hobart, Darwin and Canberra. The other clubs were checked for complete settings, not on live data.
 - Independent check: at 08:10 the Port Authority page read 6.7 kt gusting 10.0 from 261° at Fort Denison, and 8.7 kt gusting 11.0 from 244° at Wedding Cake West. BOM's feed gave 7, 10 and 261°, and 9, 11 and 243°.
 - Tide import: 1,411 events over 365 days with no missing day, and highs and lows alternating throughout, including both daylight-saving changes. Values were not compared with a second publication.
 - Browser, 390 and 1440 px: no page overflow or console errors in any view; visible buttons and menus at least 43 px high. Club, area, day, start time, duration and limits change the results. Keyboard chart reading, data table, dark mode, custom-pin forecast and rejection of bad input work.
@@ -36,17 +36,18 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 
 | Feature | Needs |
 |---|---|
-| Model error | About 6 hours of running; 48 scored hours before models are worth comparing |
+| Model accuracy | 24 scored hours, usually available at once from BOM's last 72 hours; grows to 14 days |
 | Typical sea-breeze time | Five observed arrivals |
 | Similar days | 10 sampled mornings |
 
 ## Known limits
 
+- Model accuracy is measured at BOM stations, not on the course. Past a few kilometres it says little, and the models then count almost equally.
 - Outside Sydney the nearest station can be far from the course, and tide times from the ocean model have not been compared with official tables.
 - Club positions come from OpenStreetMap. A few names there are old, duplicated or misspelt, and small clubs may be missing.
 - A club opened for the first time takes a few seconds to fill. Its history starts from the last 72 hours.
 - BOM's station means and gusts are whole knots every 10 minutes. Backfilled history is mostly half-hourly, so 10-minute trends need live collection. No lulls are published.
-- Model cells are 9 to 13 km wide. BOM's own 1.5 km ACCESS-C model is not available to this app; Models links to Windy, which shows it. Several harbour areas share one, and models often miss the sea breeze. On test day the models gave 4 to 10 kt for the afternoon while BOM's forecaster wrote 15 to 20 kt.
+- Model cells are 9 to 28 km wide. BOM's own 1.5 km ACCESS-C model is not available to this app; Models links to Windy, which shows it. Several harbour areas share one, and models often miss the sea breeze. On test day the models gave 4 to 10 kt for the afternoon while BOM's forecaster wrote 15 to 20 kt.
 - Not connected: club stations, measured tide, current, lightning, map radar, notices as data. See SOURCES.md.
 - No push notifications, magnetic bearings or accounts.
 

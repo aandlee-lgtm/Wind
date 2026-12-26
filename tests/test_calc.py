@@ -107,13 +107,34 @@ class Session(unittest.TestCase):
         self.assertEqual((a["models"], a["hours"], a["speed_spread"], a["dir_spread"]), (2, 3, 4, 30))
         self.assertIsNone(calc.agreement(dict(a=self.rows), 0, 9999))
 
-    def test_middle_of_models(self):
-        three = {str(i): [dict(t=0, wind=w, gust=w + 5, dir=d)] for i, (w, d) in enumerate([(8, 350), (10, 10), (30, 0)])}
+    def test_blend(self):
+        three = {k: [dict(t=0, wind=w, gust=w + 5, dir=d)] for k, w, d in (("a", 8, 350), ("b", 10, 10), ("c", 30, 0))}
         b, = calc.blend(three)
-        self.assertEqual((b["wind"], b["gust"], b["lo"], b["hi"], b["n"]), (10, 15, 8, 30, 3))
+        self.assertEqual((b["wind"], b["gust"], b["lo"], b["hi"], b["n"]), (16, 21, 8, 30, 3))
         self.assertLess(abs(calc.delta(0, b["dir"])), 3)
+        b, = calc.blend(three, weights=dict(a=0.5, b=0.5, c=0))
+        self.assertEqual((b["wind"], b["hi"]), (9, 30))  # the range still shows every model
 
-    def test_middle_needs_three_models(self):
+    def test_weights(self):
+        def share(km, good=1, bad=4, n=200):
+            return calc.weights([dict(km=km, errors=dict(a=(good, n), b=(bad, n), c=(bad, n)))], "abc")
+        here, near, far = share(0), share(10), share(60)
+        self.assertAlmostEqual(sum(here.values()), 1)
+        self.assertGreater(here["a"], 0.9)
+        self.assertTrue(here["a"] > near["a"] > far["a"] >= 1 / 3 - 1e-9)
+        self.assertLess(far["a"], 0.34)  # a distant station says almost nothing
+        self.assertLess(share(0, n=3)["a"], 0.5)  # nor does a short record
+        self.assertEqual(calc.weights([], "ab"), dict(a=0.5, b=0.5))
+        part = calc.weights([dict(km=0, errors=dict(a=(2, 100)))], "ab")
+        self.assertEqual(part["a"], part["b"])  # a model without a record is treated as average
+
+    def test_score(self):
+        f = lambda w, d: dict(wind=w, dir=d)
+        s = calc.score([(f(10, 350), f(12, 10)), (f(3, 0), f(3, 180))])
+        self.assertEqual((s["n"], s["wind"], s["bias"], s["dir"]), (2, 1, -1, 20))  # direction in light air is not scored
+        self.assertIsNone(calc.score([]))
+
+    def test_blend_needs_three_models(self):
         two = {k: [dict(t=0, wind=8, gust=None, dir=0)] for k in "ab"}
         self.assertEqual(calc.blend(two), [])
         two["c"] = [dict(t=0, wind=None, gust=None, dir=None), dict(t=3600, wind=9, gust=None, dir=0)]
@@ -121,10 +142,10 @@ class Session(unittest.TestCase):
         two["c"][0]["wind"] = 9
         self.assertIsNone(calc.blend(two)[0]["gust"])
 
-    def test_middle_covers_every_value(self):
+    def test_blend_covers_every_value(self):
         three = {k: [dict(t=0, wind=9, gust=12, dir=0, pop=p, pres=1000 + p, uv=u)] for k, p, u in (("a", 10, 1), ("b", 20, 2), ("c", 60, None))}
         b, = calc.blend(three)
-        self.assertEqual((b["pop"], b["pres"], b["uv"], b["vis"]), (20, 1020, None, None))
+        self.assertEqual((b["pop"], b["pres"], b["uv"], b["vis"]), (30, 1030, None, None))
 
     def test_swing(self):
         rows = [dict(t=i * 3600, wind=w, dir=d) for i, (w, d) in enumerate([(8, 350), (8, 352), (7, 300), (9, 230), (9, 228), (9, 229)])]
@@ -136,7 +157,7 @@ class Session(unittest.TestCase):
     def test_window_facts_name_the_odd_one_out(self):
         by = {k: [dict(t=i * 3600, wind=w + i, gust=None, dir=90) for i in range(4)] for k, w in dict(a=10, b=11, c=12, d=5).items()}
         f = calc.window_facts(calc.blend(by), by, 0, 3 * 3600)
-        self.assertEqual((f["first"], f["last"], f["peak_t"], f["gap"], f["lo"], f["hi"]), (10.5, 13.5, 3 * 3600, 7, 5, 15))
+        self.assertEqual((f["first"], f["last"], f["peak_t"], f["gap"], f["lo"], f["hi"]), (9.5, 12.5, 3 * 3600, 7, 5, 15))
         self.assertEqual([(x["model"], x["diff"]) for x in f["apart"]], [("d", -6)])
         self.assertIsNone(calc.window_facts([], by, 0, 9))
 
@@ -206,10 +227,6 @@ class TideAndVerify(unittest.TestCase):
         st = calc.tide_state(ev, 7 * self.H)
         self.assertEqual((st["phase"], st["next_low"]["h"], st["next_high"]), ("falling", 0.3, None))
         self.assertIsNone(calc.tide_state(ev, 13 * self.H)["phase"])
-
-    def test_verify_uses_circular_error(self):
-        v = calc.verify([dict(fw=10, ow=12, fg=20, og=None, fd=350, od=10), dict(fw=3, ow=3, fg=5, og=9, fd=0, od=180)])
-        self.assertEqual((v["wind"], v["gust"], v["dir"]), (dict(n=2, mae=1.0), dict(n=1, mae=4.0), dict(n=1, mae=20.0)))
 
 
 class ModelledTide(unittest.TestCase):

@@ -40,24 +40,42 @@ Every observation row stores station, UTC time, value, product ID and fetch time
 
 Checks on arrival: values outside physical limits and sentinels become missing, calm has no direction, a gust below the mean is dropped, readings from the future are rejected, and a null never replaces a stored value.
 
-## Why these four models
+## Models and weights
 
 On 26 December 2026 each candidate's forecast from a day earlier was scored against 72 hours of BOM readings at 90 stations within 8 nm of a club and under 60 m high (6,458 station-hours each). Mean wind error, all hours and afternoons only:
 
 | Model | All, kt | Afternoon, kt |
 |---|---|---|
-| **Middle of the four used** | **3.51** | **3.59** |
-| DWD ICON, used | 3.73 | 4.09 |
-| ECMWF IFS 9 km, used | 3.74 | 3.90 |
+| DWD ICON | 3.73 | 4.09 |
+| ECMWF IFS 9 km | 3.74 | 3.90 |
 | ARPEGE World | 3.99 | 4.69 |
 | GEM Global | 4.19 | 4.16 |
-| NOAA GFS, used | 4.23 | 4.17 |
+| NOAA GFS | 4.23 | 4.17 |
 | ECMWF AIFS (AI, 6-hourly) | 4.30 | 4.32 |
 | JMA GSM | 4.45 | 4.87 |
-| UK Met Office, used | 4.62 | 4.45 |
-| ECMWF IFS 25 km, replaced | 4.71 | 4.46 |
+| UK Met Office | 4.62 | 4.45 |
+| ECMWF IFS 25 km | 4.71 | 4.46 |
 | CMA GRAPES | 4.91 | 4.69 |
 
-Adding GEM and ARPEGE left the middle unchanged (3.49 kt), so they were left out. This is one three-day spell of summer weather, not a ranking for all conditions. History keeps scoring the models used at each club where a station sits in the sailing area.
+Used: all but JMA, CMA and the 25 km IFS. ECMWF AIFS did not improve the blend; it is there for comparison.
+
+Every six hours the app fetches what each model said a day earlier at the club's stations (Open-Meteo previous runs) and compares it with stored hourly BOM readings, up to 14 days back. A model's weight is its mean wind error to the power of minus four. Each model starts with 24 hours at the average error, and a station's say falls to about a third every 3 km (`calc.weights`).
+
+Tested on the same 90 stations, scoring each day with weights from other days (6,373 station-hours):
+
+| Mean wind error, kt | Weighted | Equal weights | Median of the first four, used before |
+|---|---|---|---|
+| Weights from the station itself | 2.98 | 3.42 | 3.47 |
+| Weights from other stations within 12 km (44 stations) | 3.55 | 3.58 | 3.72 |
+
+So the weights help beside a station and hardly at all elsewhere, and which model is best changes from station to station. This is one three-day spell of summer weather, and the settings were chosen on the same data.
+
+## Models asked for but not available
+
+| Model | Why not |
+|---|---|
+| PredictWind PWG, PWE, PWAi | PredictWind's own; no public feed was found. PWG starts from GFS and PWE from ECMWF |
+| ACCESS-G4, ACCESS-C Adelaide | No free feed. Open-Meteo's last ACCESS-G run is from June 2025. BOM lists each as a registered-user product, about A$6,000 a year plus set-up and yearly fees |
+| meteoblue | Needs a personal API key from meteoblue |
 
 Windy.com inspired the side-by-side layout. None of its data is used: its terms bar automated collection, and its API returns altered data on the free key and leaves out ECMWF and ACCESS.

@@ -67,6 +67,28 @@ def parse_forecast(d):
     return out, sun
 
 
+def fetch_past(points, cell, days):
+    """Hourly wind each model gave about a day earlier (24 to 48 h ahead), at each point: [{model: [(t, wind, dir)]}]."""
+    data = get(config.OM_PAST, dict(
+        latitude=",".join(str(p["lat"]) for p in points), longitude=",".join(str(p["lon"]) for p in points), timezone="UTC",
+        hourly="wind_speed_10m_previous_day1,wind_direction_10m_previous_day1", models=",".join(config.MODELS), wind_speed_unit="kn",
+        past_days=days, forecast_days=2, cell_selection=cell))
+    out = []
+    for d in data if isinstance(data, list) else [data]:
+        h, got = d["hourly"], {}
+        for m in config.MODELS:
+            key = "wind_speed_10m_previous_day1_" + m
+            if d["hourly_units"].get(key) not in ("kn", None):
+                raise ValueError("unexpected wind unit")
+            rows = [(utc(t), w, a) for t, w, a in zip(h["time"], h.get(key) or [], h.get("wind_direction_10m_previous_day1_" + m) or []) if w is not None]
+            if rows:
+                got[m] = rows
+        out.append(got)
+    if len(out) != len(points) or not any(out):
+        raise ValueError("no past forecasts returned")
+    return out
+
+
 def fetch_marine(point, sea_level=False):
     hourly = "wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction"
     d = get(config.OM_MARINE, dict(latitude=point["lat"], longitude=point["lon"], timezone="UTC", past_days=1, forecast_days=8,

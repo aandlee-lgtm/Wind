@@ -51,7 +51,7 @@ class Truthfulness(Base):
         text = self.svc.briefing({})["text"]
         self.assertIn("WARNINGS: feed unavailable", text)
         self.assertNotIn("none listed", text)
-        for name in ("history", "similar", "verification", "series"):
+        for name in ("history", "similar", "series"):
             json.dumps(getattr(self.svc, name)({}))
 
     def test_stale_station_keeps_value_but_loses_trend(self):
@@ -99,13 +99,13 @@ class Planning(Base):
         with mock.patch.dict(config.MODELS, {"new_model": dict(name="New", meta=None, km=5)}):
             self.assertEqual(c.first_wait("models:sydney"), 0)
 
-    def test_middle_shown_and_old_model_choice_still_works(self):
+    def test_blend_shown_and_old_model_choice_still_works(self):
         self.fc()
         r = self.svc.session(dict(start="22:00", model="ecmwf_ifs025"))
-        self.assertEqual((r["primary"], r["middle"]["n"]), ("ecmwf_ifs", 4))
-        self.assertIn("Middle of the models:", self.svc.briefing(dict(start="22:00"))["text"])
+        self.assertEqual((r["primary"], r["blend"]["n"]), ("ecmwf_ifs", 4))
+        self.assertIn("Weighted blend of the models:", self.svc.briefing(dict(start="22:00"))["text"])
         f = self.svc.forecast({})
-        self.assertEqual(f["middle"][0]["n"], len(config.MODELS))
+        self.assertEqual(f["blend"][0]["n"], len(config.MODELS))
         self.assertTrue(f["afternoons"])
 
     def test_expectation_compares_live_and_earlier_forecasts(self):
@@ -115,9 +115,9 @@ class Planning(Base):
         self.fc(fetched=self.now - 6 * 3600, wind=6)
         self.fc(wind=10)
         e = self.svc.session(q)["expect"]
-        self.assertEqual((e["live"]["wind"], e["moved"]["wind"], e["moved"]["models"]), (15, 4, 4))
+        self.assertEqual((e["live"]["wind"], round(e["moved"]["wind"], 6), e["moved"]["models"]), (15, 4, len(config.MODELS)))
         self.assertIsNone(self.svc.session(dict(q, date=calc.local(self.now + 86400).strftime("%Y-%m-%d"), start="23:00"))["expect"]["live"])
-        self.assertEqual(self.svc.session(q)["primary"], "middle")
+        self.assertEqual(self.svc.session(q)["primary"], "blend")
 
     def test_stale_reading_is_not_compared_with_the_forecast(self):
         self.obs(ages=(3600,))
@@ -137,11 +137,11 @@ class Planning(Base):
             got = self.svc.session(q)["expect"]["bom"]
             self.assertEqual(got and got["top"], want)
 
-    def test_no_middle_when_models_are_missing(self):
+    def test_no_blend_when_models_are_missing(self):
         t = self.now // 3600 * 3600
         for m in list(config.MODELS)[:2]:
             self.db.put_fc("central", m, [dict(t=t + i * 3600, wind=9, gust=12, dir=40) for i in range(48)], None, self.now)
-        self.assertEqual((self.svc.forecast({})["middle"], self.svc.session(dict(start="22:00"))["middle"]), ([], None))
+        self.assertEqual((self.svc.forecast({})["blend"], self.svc.session(dict(start="22:00"))["blend"]), ([], None))
 
     def test_limits_are_the_users(self):
         self.fc()
@@ -162,15 +162,38 @@ class Planning(Base):
             self.assertEqual(f.call_count, 1)
 
 
-class Verification(Base):
-    def test_only_forecasts_held_beforehand_are_scored(self):
-        t = self.now // 3600 * 3600 - 3600
-        self.db.put_obs([dict(station="94769", t=t, wind=10, gust=15, dir=10)], "TEST", self.now)
-        row = lambda w: [dict(t=t, wind=w, gust=20, dir=350)]
-        self.db.put_fc("central", "gfs_global", row(14), None, t - 8 * 3600)
-        self.db.put_fc("central", "gfs_global", row(10), None, t + 60)  # revised after the event: must be ignored
-        r = next(x for x in self.svc.verification(dict(lead="6"))["rows"] if x["model"] == "NOAA GFS" and x["station"] == "Fort Denison")
-        self.assertEqual((r["wind"], r["dir"]), (dict(n=1, mae=4.0), dict(n=1, mae=20.0)))
+class TrackRecord(Base):
+    def record(self, station="94769", off=dict(icon_global=0), other=4, hours=60):
+        t = self.now // 3600 * 3600
+        ts = [t - i * 3600 for i in range(1, hours)]
+        self.db.put_obs([dict(station=station, t=x + 120, wind=10, gust=15, dir=10) for x in ts], "TEST", self.now)
+        for m in config.MODELS:
+            self.db.put_past(station, m, [(x, 10 + off.get(m, other), 350) for x in ts] + [(t + 7200, 99, 0)])
+
+    def test_the_accurate_model_leads_the_blend(self):
+        self.record()
+        self.fc()
+        t = self.now // 3600 * 3600
+        self.db.put_fc("central", "icon_global", [dict(t=t + i * 3600, wind=20, gust=25, dir=40) for i in range(48)], None, self.now + 1)
+        k = self.svc.forecast({})["skill"]
+        self.assertEqual((k["ready"], k["best"], k["reach"]), (True, "icon_global", "local"))
+        x = k["models"]["icon_global"], k["models"]["gfs_global"]
+        self.assertEqual((x[0]["error"], x[1]["error"], x[1]["bias"], x[1]["dir"], x[1]["stations"][0]["n"]), (0, 4, 4, 20, 59))
+        self.assertGreater(x[0]["weight"], 0.8)
+        now = next(r for r in self.svc.forecast({})["blend"] if r["t"] == t + 3600)
+        self.assertGreater(now["wind"], 18)
+        self.assertIn("Closest near here lately: DWD ICON", self.svc.briefing({})["text"])
+
+    def test_no_record_means_equal_shares(self):
+        self.fc()
+        k = self.svc.forecast({})["skill"]
+        self.assertEqual((k["ready"], k["best"], {round(m["weight"], 6) for m in k["models"].values()}), (False, None, {round(1 / len(config.MODELS), 6)}))
+        self.assertNotIn("Closest near here", self.svc.briefing({})["text"])
+
+    def test_short_record_is_not_called_ready(self):
+        self.record(hours=10)
+        self.fc()
+        self.assertFalse(self.svc.forecast({})["skill"]["ready"])
 
     def test_unchanged_forecast_not_stored_twice(self):
         self.fc()
@@ -221,7 +244,7 @@ class Clubs(Base):
         self.assertEqual(s["stations"][0]["name"], "Adelaide Airport")
         self.assertNotIn("Fort Denison", json.dumps(s))
         self.assertEqual((s["warnings"]["status"], s["tide"]["status"]), ("unavailable", "unavailable"))
-        for name in ("forecast", "history", "similar", "verification", "series", "session", "briefing"):
+        for name in ("forecast", "history", "similar", "series", "session", "briefing"):
             json.dumps(getattr(self.svc, name)(dict(club=BSYC)))
 
     def test_places_never_mix(self):

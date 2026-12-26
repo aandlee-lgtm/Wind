@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS fc(area TEXT, model TEXT, fetched INTEGER, t INTEGER,
   dir REAL, pop REAL, rain REAL, pres REAL, temp REAL, uv REAL, vis REAL,
   PRIMARY KEY(area,model,fetched,t)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS fc_valid ON fc(area,model,t);
+CREATE TABLE IF NOT EXISTS past(station TEXT, model TEXT, t INTEGER, wind REAL, dir REAL, PRIMARY KEY(station,model,t)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS doc(key TEXT PRIMARY KEY, json TEXT, fetched INTEGER);
 CREATE TABLE IF NOT EXISTS src(id TEXT PRIMARY KEY, attempt INTEGER, success INTEGER, error TEXT, issued INTEGER, fails INTEGER);
 """
@@ -69,6 +70,16 @@ class DB:
         rows = [dict(r) for r in self.c.execute("SELECT * FROM fc WHERE area=? AND model=? AND fetched=? ORDER BY t", (area, model, f))]
         return dict(fetched=f, run=rows[0]["run"] if rows else None, rows=rows)
 
+    def put_past(self, station, model, rows):
+        with self.c as c:
+            c.executemany("INSERT OR REPLACE INTO past(station,model,t,wind,dir) VALUES(?,?,?,?,?)", [(station, model, *r) for r in rows])
+
+    def past(self, station, since, until):
+        out = {}
+        for r in self.c.execute("SELECT * FROM past WHERE station=? AND t>=? AND t<=? ORDER BY t", (station, since, until)):
+            out.setdefault(r["model"], []).append(dict(r))
+        return out
+
     def put_doc(self, key, value, fetched):
         with self.c as c:
             c.execute("INSERT OR REPLACE INTO doc VALUES(?,?,?)", (key, json.dumps(value), fetched))
@@ -90,7 +101,8 @@ class DB:
         return {r["id"]: dict(r) for r in self.c.execute("SELECT * FROM src")}
 
     def prune(self, now):
-        """Keep observations two years, and short-lead forecasts (used for verification) 120 days."""
+        """Keep observations two years, short-lead forecasts 120 days, and past forecasts 60."""
         with self.c as c:
+            c.execute("DELETE FROM past WHERE t<?", (now - 60 * 86400,))
             c.execute("DELETE FROM obs WHERE t<?", (now - 730 * 86400,))
             c.execute("DELETE FROM fc WHERE fetched<? OR (fetched<? AND t-fetched>86400)", (now - 120 * 86400, now - 2 * 86400))

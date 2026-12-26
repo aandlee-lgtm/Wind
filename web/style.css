@@ -97,3 +97,5 @@ dialog{border:0;border-radius:12px;background:var(--surface);color:var(--ink);wi
 @media(max-width:699px){nav a{min-width:0;padding:0 4px;font-size:14px}}
 @media(min-width:700px){.vals{flex-wrap:wrap}}
 .sbs td.rg{white-space:normal}
+.rec small,.sbs th small b{display:block}.sbs th small b{display:inline;color:var(--accent)}.num td small{color:var(--muted)}.share{display:inline-block;width:clamp(20px,6vw,150px);height:10px;border-radius:3px;background:var(--grid);overflow:hidden;vertical-align:0}.share i{display:block;height:100%;background:var(--accent)}
+.sbs th button{border:0;padding:0;min-height:30px;text-align:left;font-weight:inherit;text-decoration:underline;text-decoration-color:var(--grid);border-radius:4px;white-space:nowrap}.sbs th button[aria-pressed=true]{background:none!important;color:inherit;font-weight:700;text-decoration-color:var(--gust);text-decoration-thickness:3px}

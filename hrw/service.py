@@ -37,6 +37,7 @@ class Service:
         self.db, self.collector = db, collector
         self.tides = tides.load()
         self.custom, self.custom_lock = {}, threading.Lock()
+        self.skills = {}
 
     def venue(self, q):
         """The place for this request. Opening one starts its collection."""
@@ -60,7 +61,7 @@ class Service:
     def sources(self, v, now):
         known, out = self.db.sources(), []
         urls = dict(bom_obs=v["obs_url"], bom_history=v["obs_url"], bom_warnings=v["warn_url"], bom_forecast=v["marine_url"],
-                    models="https://open-meteo.com/en/docs", marine="https://open-meteo.com/en/docs/marine-weather-api")
+                    models="https://open-meteo.com/en/docs", skill="https://open-meteo.com/en/docs/previous-runs-api", marine="https://open-meteo.com/en/docs/marine-weather-api")
         for sid, s in config.SCHEDULE.items():
             if sid == "marine" and not v["marine"] or sid == "bom_forecast" and not (v["enclosed"] or v["coastal"]):
                 continue
@@ -215,6 +216,55 @@ class Service:
         got = {m: self.db.latest_fc(area, m) for m in config.MODELS}
         return {m: g for m, g in got.items() if g["rows"]}
 
+    def skill(self, v, point, now):
+        """Each model's record near a point over the last days, and the share of the blend it earns."""
+        key = (v["id"], round(point["lat"], 3), round(point["lon"], 3))
+        hit = self.skills.get(key)
+        if hit and now - hit[0] < 600:
+            return hit[1]
+        since, scores, stations, detail = now - config.SKILL_DAYS * 86400, [], [], {}
+        for sid, s in v["stations"].items():
+            past = self.db.past(sid, since, now)
+            if not past:
+                continue
+            obs = [r for r in self.db.series(sid, since, now) if r["wind"] is not None]
+            km, errors = calc.km(point, s), {}
+            by_hour = {}
+            for r in obs:  # the 10-minute mean nearest each hour, within 10 minutes of it
+                h = (r["t"] + HOUR // 2) // HOUR * HOUR
+                if abs(r["t"] - h) <= 600 and (h not in by_hour or abs(r["t"] - h) < abs(by_hour[h]["t"] - h)):
+                    by_hour[h] = r
+            for m, rows in past.items():
+                if m not in config.MODELS:
+                    continue
+                got = calc.score([(r, by_hour[r["t"]]) for r in rows if r["t"] in by_hour])
+                if got:
+                    errors[m] = (got["wind"], got["n"])
+                    detail.setdefault(m, []).append(dict(got, station=sid))
+            if errors:
+                scores.append(dict(km=km, errors=errors))
+                stations.append(dict(id=sid, km=round(km, 1), hours=max(n for _, n in errors.values())))
+        stations.sort(key=lambda s: s["km"])
+        w = calc.weights(scores, list(config.MODELS))
+        near = stations[0] if stations else None
+        dist = {s["id"]: s["km"] for s in stations}
+
+        def pooled(rows, k):  # nearer stations and longer records count more, as they do in the weights
+            have = [(calc.say(dist[r["station"]], r["n"]), r[k]) for r in rows if r[k] is not None]
+            return round(sum(a * b for a, b in have) / sum(a for a, _ in have), 1) if have else None
+        models = {}
+        for m in config.MODELS:
+            rows = sorted(detail.get(m, []), key=lambda d: dist[d["station"]])
+            models[m] = dict(weight=w[m], error=pooled(rows, "wind"), bias=pooled(rows, "bias"), dir=pooled(rows, "dir"), stations=rows)
+        ready = bool(near and near["hours"] >= calc.START_HOURS)
+        out = dict(ready=ready, days=config.SKILL_DAYS, stations=stations, models=models, best=max(w, key=w.get) if ready else None,
+                   reach="local" if near and near["km"] <= 3 else "near" if near and near["km"] <= 12 else "far")
+        self.skills[key] = (now, out)
+        return out
+
+    def place(self, v, q):
+        return dict(lat=num(q, "lat", None, -90, 90), lon=num(q, "lon", None, -180, 180)) if q.get("lat") and q.get("lon") else v["areas"][pick(q, "area", v["areas"], v["area"])]
+
     def next_change(self, rows, now):
         ahead = [r for r in rows if now - HOUR < r["t"] <= now + 12 * HOUR]
         if not ahead:
@@ -236,8 +286,9 @@ class Service:
         out = {m: dict(name=config.MODELS[m]["name"], run=g["run"], fetched=g["fetched"], next_change=self.next_change(g["rows"], now),
                        rows=[{k: r.get(k) for k in keys} for r in g["rows"]]) for m, g in models.items()}
         status = "unavailable" if not out else "ok" if q.get("lat") or (success and now - success <= stale) else "stale"
-        middle = calc.blend({m: g["rows"] for m, g in models.items()}, config.MIN_BLEND)
-        return dict(now=now, status=status, checked=success, models=out, middle=middle, middle_change=self.next_change(middle, now), afternoons=calc.afternoons(middle, v["zone"], now))
+        skill = self.skill(v, self.place(v, q), now)
+        middle = calc.blend({m: g["rows"] for m, g in models.items()}, config.MIN_BLEND, {m: x["weight"] for m, x in skill["models"].items()})
+        return dict(now=now, status=status, checked=success, models=out, skill=skill, blend=middle, blend_change=self.next_change(middle, now), afternoons=calc.afternoons(middle, v["zone"], now))
 
     # ---- plan
     def session(self, q):
@@ -251,11 +302,13 @@ class Service:
         end = start + int(num(q, "minutes", 180, 30, 1440, int)) * 60
         area = pick(q, "area", v["areas"], v["area"])
         models = self.models_for(v, q)
-        primary = pick(dict(model=config.RENAMED_MODELS.get(q.get("model"), q.get("model"))), "model", ["middle", *config.MODELS], "middle")
+        primary = pick(dict(model=config.RENAMED_MODELS.get(q.get("model"), q.get("model"))), "model", ["blend", *config.MODELS], "blend")
         by_model = {m: g["rows"] for m, g in models.items()}
-        blend = calc.blend(by_model, config.MIN_BLEND)
+        skill = self.skill(v, self.place(v, q), now)
+        weights = {m: x["weight"] for m, x in skill["models"].items()}
+        blend = calc.blend(by_model, config.MIN_BLEND, weights)
         middle = calc.session(blend, start, end)
-        if primary == "middle" and not blend:  # too few models for a middle
+        if primary == "blend" and not blend:  # too few models to blend
             primary = next(iter(models), config.DEFAULT_MODEL)
         sums = {m: calc.session(g["rows"], start, end) for m, g in models.items()}
         sums = {m: s for m, s in sums.items() if s}
@@ -274,7 +327,7 @@ class Service:
                 flags.append("%s shifts %d° within an hour, above your %d°" % (name, abs(round(s["max_step"])), limits["max_shift"]))
         length, windows = end - start, []
         day0 = calc.day_start(start, tz)
-        rows = blend if primary == "middle" else by_model.get(primary, [])
+        rows = blend if primary == "blend" else by_model.get(primary, [])
         for h in range(6, 20, 2):
             a = day0 + h * HOUR
             s = calc.session(rows, a, a + length) if a + length > now else None
@@ -291,13 +344,13 @@ class Service:
             waves = dict(point=marine["point"], grid=marine["grid"], fetched=m_t, rows=wr, note=v["marine_note"]) if wr else None
         warn = self.warnings(v, now)
         warn["items"] = [w for w in warn["items"] if (w["start"] or 0) < end and (w["end"] or w["expiry"] or end) > start]
-        return dict(now=now, start=start, end=end, area=area, station=sid, primary=primary, summaries=sums, middle=middle,
-                    expect=self.expect(v, area, sid, by_model, blend, start, end, day0, now, bool(q.get("lat")), (official.get(zone) or {}).get("periods") or []), flags=flags, limits=limits,
+        return dict(now=now, start=start, end=end, area=area, station=sid, primary=primary, summaries=sums, blend=middle, skill=skill,
+                    expect=self.expect(v, area, sid, by_model, blend, start, end, day0, now, bool(q.get("lat")), weights, (official.get(zone) or {}).get("periods") or []), flags=flags, limits=limits,
                     agreement=calc.agreement(by_model, start, end), windows=windows, observed=obs, sun=sun,
                     tide=self.tide(v, now, start - 8 * HOUR, end + 8 * HOUR), waves=waves, warnings=warn, official=official, zone_key=zone,
                     custom=bool(q.get("lat")))
 
-    def expect(self, v, area, sid, by_model, blend, start, end, day0, now, custom, periods):
+    def expect(self, v, area, sid, by_model, blend, start, end, day0, now, custom, weights, periods):
         """Facts behind the what-to-expect summary. Each is None when the data cannot support it."""
         out = calc.window_facts(blend, by_model, start, end)
         if not out:
@@ -318,7 +371,7 @@ class Service:
             old = {m: self.db.latest_fc(area, m, now - 5 * HOUR) for m in by_model}
             old = {m: g for m, g in old.items() if g["rows"] and now - g["fetched"] < 30 * HOUR}
             if len(old) >= config.MIN_BLEND:  # like with like: the same models in both
-                d = calc.moved(calc.blend({m: g["rows"] for m, g in old.items()}, config.MIN_BLEND), calc.blend({m: by_model[m] for m in old}, config.MIN_BLEND), start, end)
+                d = calc.moved(calc.blend({m: g["rows"] for m, g in old.items()}, config.MIN_BLEND, weights), calc.blend({m: by_model[m] for m in old}, config.MIN_BLEND, weights), start, end)
                 if d:
                     out["moved"] = dict(d, since=max(g["fetched"] for g in old.values()), models=len(old))
         return out
@@ -350,10 +403,13 @@ class Service:
         else:
             L.append("Observed: unavailable")
         L.append("")
-        if s["middle"]:
-            x = s["middle"]
-            L.append("Middle of the models: %d-%d kt%s%s" % (round(x["wind_min"]), round(x["wind_max"]), ", gust %d" % round(x["gust_max"]) if x["gust_max"] is not None else "",
+        if s["blend"]:
+            x = s["blend"]
+            L.append("Weighted blend of the models: %d-%d kt%s%s" % (round(x["wind_min"]), round(x["wind_max"]), ", gust %d" % round(x["gust_max"]) if x["gust_max"] is not None else "",
                      ", mostly from %s %03d°T" % (calc.point(x["dir_mean"]), round(x["dir_mean"]) % 360) if x["dir_mean"] is not None else ""))
+        if s["skill"]["ready"]:
+            b, n = s["skill"]["models"][s["skill"]["best"]], s["skill"]["stations"][0]
+            L.append("Closest near here lately: %s, off by %.1f kt on average. Nearest station scored: %s, %d km away" % (config.MODELS[s["skill"]["best"]]["name"], b["error"], v["stations"][n["id"]]["name"], round(n["km"])))
         for m, x in s["summaries"].items():
             d = "" if x["dir_from"] is None else ", from %03d° to %03d°T" % (x["dir_from"] % 360, x["dir_to"] % 360)
             L.append("%s: %d-%d kt%s%s%s" % (config.MODELS[m]["name"], round(x["wind_min"]), round(x["wind_max"]),
@@ -431,27 +487,3 @@ class Service:
                 out["matches"].append(dict(m, pm_wind=sum(r["wind"] for r in pm) / len(pm) if pm else None, pm_gust=max(g) if g else None,
                                            pm_dir=calc.vector_mean([r["dir"] for r in pm], [r["wind"] for r in pm]) if pm else None))
         return out
-
-    def verification(self, q):
-        """Score forecasts held before the event against what was then observed."""
-        now, v = int(time.time()), self.venue(q)
-        lead = num(q, "lead", 6, 1, 24, int)
-        out = []
-        for area, a in v["areas"].items():
-            if not a["station_in_area"]:
-                continue
-            obs = [r for r in self.db.series(a["station"], now - 31 * 86400) if r["wind"] is not None]
-            by_hour = {}
-            for r in obs:
-                by_hour.setdefault((r["t"] + HOUR - 1) // HOUR, []).append(r)
-            for m in config.MODELS:
-                rows = self.db.c.execute("SELECT t, wind, gust, dir, MAX(fetched) f FROM fc WHERE area=? AND model=? AND t<=? AND t>? AND t-fetched>=? "
-                                         "GROUP BY t", (area, m, now, now - 30 * 86400, lead * HOUR)).fetchall()
-                pairs = []
-                for r in rows:
-                    hour = by_hour.get(r["t"] // HOUR, [])
-                    o = calc.nearest(hour + by_hour.get(r["t"] // HOUR + 1, []), r["t"], 600)
-                    gs = [x["gust"] for x in hour if x["gust"] is not None]
-                    pairs.append(dict(fw=r["wind"], fg=r["gust"], fd=r["dir"], ow=o and o["wind"], od=o and o["dir"], og=max(gs) if len(gs) >= 2 else None))
-                out.append(dict(area=a["name"], station=v["stations"][a["station"]]["name"], model=config.MODELS[m]["name"], **calc.verify(pairs)))
-        return dict(lead_hours=lead, days=30, rows=out)

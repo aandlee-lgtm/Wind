@@ -52,6 +52,13 @@ def models(now):
     return "; ".join("%s %d h, run %s" % (config.MODELS[m]["name"], len(r), at(run[m]) if run[m] else "not published") for m, r in got.items())
 
 
+def skill(now):
+    near = {s: x for s, x in V["stations"].items() if x["height_m"] < config.SKILL_MAX_HEIGHT_M} or V["stations"]
+    got = openmeteo.fetch_past(list(near.values()), V["cell"], 3)
+    assert all(set(g) == set(config.MODELS) for g in got), "a model has no past forecasts"
+    return "past forecasts from %d models at %d stations" % (len(got[0]), len(got))
+
+
 def marine(now):
     if not V["marine"]:
         return "inland, none expected"
@@ -70,7 +77,7 @@ def tide(now):
 
 def main():
     now, bad = int(time.time()), 0
-    checks = [observations, history, warnings, written, models, marine, tide]
+    checks = [observations, history, warnings, written, models, skill, marine, tide]
     with ThreadPoolExecutor(3) as ex:
         for fn, job in [(fn, ex.submit(fn, now)) for fn in checks]:
             try:
