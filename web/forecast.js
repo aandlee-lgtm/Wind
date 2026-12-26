@@ -1,5 +1,5 @@
 // The main screen: what to expect on the water, for the window you choose.
-import {S, D, save, api, $, $$, esc, hm, when, dayName, dow, isoDay, unit, conv, spd, signed, point, deg, arrow, color, km, station, areaName, where, now, say, modelName, isStale, strength, tint} from './core.js';
+import {S, D, save, api, $, $$, esc, hm, when, dayName, dow, isoDay, unit, conv, spd, signed, point, deg, arrow, color, km, station, areaName, where, now, say, modelName, isStale, strength, tint, liveNow} from './core.js';
 import {chart, legend, compass} from './charts.js';
 import {spreadPts, tidePanel} from './now.js';
 import {ribbon, tideLine} from './ribbon.js';
@@ -107,14 +107,6 @@ const named = w => (BEAUFORT.find(([v]) => Math.round(w) < v) || [0, 'Hurricane 
 const trend = e => { const d = e.last - e.first; return e.peak - Math.max(e.first, e.last) >= 2 ? `peaking about ${hm(e.peak_t)}` : d >= 2 ? 'building' : d <= -2 ? 'easing' : 'steady'; };
 
 const bomText = (s, op) => op.length ? op.map(p => { const o = s.official[s.zone_key], sea = s.zone_key === 'coastal'; return `<div class="bom"><b>${esc(o.area)}</b> <small>issued ${when(o.issued)}</small><p>${esc(p.winds)}${sea && p.seas ? ` Seas: ${esc(p.seas)}${p.swell ? ` Swell: ${esc(p.swell)}` : ''}` : ''}</p><p>${esc(p.weather)}</p>${p.caution ? `<p>${esc(p.caution)}</p>` : ''}</div>`; }).join('') : `<p>No BOM written forecast covers this window. <a href="${esc(D.state.urls.marine)}" rel="noopener">Open at BOM</a></p>`;
-
-// The latest reading beside the blend for that same moment, whichever day is being planned.
-function liveNow(st, f) {
-  const o = st?.latest, i = o && !isStale(st) ? f.blend.findIndex(r => r.t > o.t) : -1;
-  if (i < 1 || o.wind == null) return null;
-  const a = f.blend[i - 1], b = f.blend[i], q = (o.t - a.t) / (b.t - a.t);
-  return b.t - a.t > 3700 ? null : {station: st.id, t: o.t, wind: o.wind, dir: o.dir, model_wind: a.wind + (b.wind - a.wind) * q, model_dir: (q < 0.5 ? a : b).dir};
-}
 
 // Each tile is one question answered in a word or two. alert marks what deserves a second look; more() is the full answer.
 function tiles(s, f, op, own, range) {

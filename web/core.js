@@ -47,6 +47,13 @@ export const color = id => `var(--s${(D.state?.stations.findIndex(s => s.id === 
 export const modelName = k => k === 'blend' ? 'Weighted blend' : D.state?.models[k];
 export const station = id => D.state?.stations.find(s => s.id === id);
 export const isStale = s => !s.latest || now() - s.latest.t > 1800;
+// The latest reading beside the blend for that same moment, whichever day is being planned.
+export function liveNow(st, f) {
+  const o = st?.latest, i = o && !isStale(st) ? f.blend.findIndex(r => r.t > o.t) : -1;
+  if (i < 1 || o.wind == null) return null;
+  const a = f.blend[i - 1], b = f.blend[i], q = (o.t - a.t) / (b.t - a.t);
+  return b.t - a.t > 3700 ? null : {station: st.id, t: o.t, wind: o.wind, dir: o.dir, model_wind: a.wind + (b.wind - a.wind) * q, model_dir: (q < 0.5 ? a : b).dir};
+}
 export const nearestArea = () => !S.pin || S.area !== 'pin' ? S.area : Object.entries(D.state?.areas || {}).filter(([, a]) => a.station_in_area)
   .sort((a, b) => km(S.pin, a[1]) - km(S.pin, b[1]))[0]?.[0] || D.state?.defaults.area;
 export const areaName = () => S.area === 'pin' ? 'My pin' : D.state?.areas[S.area]?.name;

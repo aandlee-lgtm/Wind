@@ -65,7 +65,7 @@ async function load(quiet) {
   if (D.state) {
     chrome();
     // A background poll must not wipe a form being edited or an open table; those views reload on demand.
-    if (!quiet || view() === 'now' && !$('#view details[open]') && !$('#view').contains(document.activeElement)) draw(); else { warnings(); ages(); VIEWS[view()][1].refresh?.($('#view')); }
+    if (!quiet || view() === 'now' && !$('#view details[open]:not(.fold)') && !$('#view :focus-visible') && !$('#sheet').open) draw(); else { warnings(); ages(); VIEWS[view()][1].refresh?.($('#view')); }
   } else $('#view').innerHTML = '<p class="empty">No readings available. <a href="https://www.bom.gov.au/" rel="noopener">BOM website</a></p>';
   // A club opened for the first time fills in over a few seconds, so look again soon.
   const filling = !D.offline && D.state?.sources.some(x => x.state === 'waiting' || x.id === 'models' && x.state === 'ok' && D.forecast?.status === 'unavailable') && ++eager < 25;

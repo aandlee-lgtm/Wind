@@ -32,7 +32,7 @@ Restart the app. The importer refuses a table with missing days or highs and low
 |---|---|
 | Forecast | Opens first. The day in one picture: wind, gusts, direction, tide and your time on the water, which you slide to change. Tiles answer one question each, marked when worth a second look, and open the detail |
 | Models | Every value from every model, hour by hour: wind, gust, direction, rain, temperature, pressure, UV and visibility, with the weighted blend, the range, and each model's accuracy at nearby stations. Deeper colour is stronger wind |
-| Live | What the wind is doing now, where, how it is changing, tide and weather |
+| Live | The wind now on a dial and strength gauge, against the forecast and the last hour; whether it is building, easing or turning; every station compared; tide and weather |
 | Map | Measured and forecast wind in place, a time slider, your own pin |
 | History | Hourly heatmap, time-of-day curves, wind rose, sea-breeze arrival, model error |
 
