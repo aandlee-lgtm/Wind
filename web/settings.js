@@ -1,4 +1,5 @@
 import {S, D, save, $, $$, esc, when, ago} from './core.js';
+import {icon, strengthKey} from './ui.js';
 
 const opt = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${String(v) === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
 export function open(changed) {
@@ -11,6 +12,14 @@ export function open(changed) {
     <fieldset><legend>Stations shown</legend>${D.state.stations.map(s => `<label class="ck"><input type="checkbox" value="${s.id}" ${S.hidden.includes(s.id) ? '' : 'checked'}>${esc(s.name)}</label>`).join('')}</fieldset>
     <h2>Source status</h2><div class="scroll"><table><thead><tr><th>Source</th><th>State</th><th>Last good fetch</th></tr></thead><tbody>${D.state.sources.map(s => `<tr><th><a href="${esc(s.url)}" rel="noopener">${esc(s.name)}</a></th><td><b class="state ${s.state}">${{ok: 'OK', stale: 'Stale', unavailable: 'Unavailable', waiting: 'Waiting'}[s.state]}</b></td><td>${s.last_success ? `${when(s.last_success)}, ${ago(s.last_success)}` : '–'}${s.error ? `<br><small>${esc(s.error)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>
     <h2>Official pages</h2><p class="links">${D.state.links.map(([n, u]) => `<a href="${esc(u)}" rel="noopener">${esc(n)}</a>`).join('')}</p>
+    <h2>Colours and symbols</h2><dl class="help keys">
+      <dt><i class="pip meas"></i>Measured <i class="pip fc" style="margin-left:10px"></i>Forecast</dt><dd>Measured wind is teal. Forecast wind is dark, or white on the dark display. This holds for dials and lines. On the map, forecast labels are white with a dark edge.</dd>
+      <dt><i class="pip gust"></i>Orange</dt><dd>Gusts, and nothing else.</dd><dt><i class="pip water"></i>Blue</dt><dd>Water: rain, tide and sea.</dd><dt><i class="pip pick"></i>Purple</dt><dd>The one model you have picked out.</dd>
+      <dt><i class="pip past"></i>Grey</dt><dd>Background: other models or earlier days. A grey "Stale" label means the figure is old.</dd>
+      <dt><i class="bang">!</i>Yellow</dt><dd>Worth a second look. <b>Red</b> is kept for official warnings.</dd>
+      <dt>Wind strength</dt><dd>Deeper colour is stronger wind.${strengthKey()}</dd>
+      <dt>${icon('up')} ${icon('down')} ${icon('level')}</dt><dd>Building, easing or steady. Also stronger, lighter or matching.</dd><dt>${icon('veer')} ${icon('back')}</dt><dd>Veering (clockwise) and backing (anticlockwise).</dd>
+      <dt>Arrows</dt><dd>Always point the way the wind is blowing, with the direction it comes from beside them.</dd><dt>Selected</dt><dd>Your day, station or view is filled solid. Your time on the water is lightly shaded.</dd></dl>
     <h2>Reading the numbers</h2><dl class="help"><dt>Mean and gust</dt><dd>Station wind is BOM's 10-minute mean with the peak gust in that period. BOM does not publish lulls here, so none are shown.</dd>
       <dt>Direction</dt><dd>Where the wind comes from, in degrees true. Veering is clockwise, backing is anticlockwise. Shifts are withheld below 5 kt.</dd>
       <dt>Stale</dt><dd>A station reading older than 30 minutes. Trends stop until it recovers.</dd>

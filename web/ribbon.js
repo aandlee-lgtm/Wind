@@ -21,7 +21,7 @@ function paint(el, o) {
   const curve = o.tide?.curve || o.tide?.guide, tideH = curve ? 46 : 0, full = base + 20 + tideH, peak = rows.reduce((a, r) => (r.gust ?? -1) > (a?.gust ?? -1) ? r : a, null);
   let s = '';
   // Values are hourly means, so each column is centred on its own time.
-  const every = cw < 17 ? 2 : 1;
+  const every = cw < (spd(10).includes('.') ? 30 : 17) ? 2 : 1;
   rows.forEach((r, i) => {
     const x = X(r.t), show = i % every === 0;
     if (x < -1 || x > W + 1 || r.wind == null) return;

@@ -79,5 +79,6 @@ The server **refuses to listen publicly** unless you set `HRW_PASSWORD`, or `HRW
 
 ## Documents
 
+- [Design language: what each colour and symbol means](docs/DESIGN.md)
 - [Sources and licences](docs/SOURCES.md)
 - [Status: what works, what is missing, test results](docs/STATUS.md)

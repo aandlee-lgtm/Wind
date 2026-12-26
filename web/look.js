@@ -1,8 +1,9 @@
 // Looking closer: press and hold, and the panel that slides up with the detail.
-import {S, D, save, $, $$, esc, hm, when, dayName, dow, isoDay, unit, conv, spd, point, deg, arrow, km, station, isStale, ago, now, modelName, strength, tint} from './core.js';
+import {S, D, save, $, $$, esc, hm, when, dayName, dow, isoDay, unit, conv, spd, point, deg, arrow, km, station, isStale, ago, now, modelName} from './core.js';
 import {chart, legend} from './charts.js';
 import {windChart, dynamics} from './now.js';
 import {ribbon} from './ribbon.js';
+import {from, windRows} from './ui.js';
 
 // Tap keeps its usual meaning. Holding for half a second, a right-click or the menu key calls hold(element).
 export function press(root, sel, hold) {
@@ -59,12 +60,8 @@ export const ranked = () => Object.keys(D.forecast?.models || {}).sort((a, b) =>
 const fact = (k, v, s = '') => v == null ? '' : `<div><dt>${k}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`;
 
 // Models side by side on one scale. rows: [{m, lo, hi, gust, dir}], speeds in knots.
-export function lanes(rows) {
-  const max = Math.max(12, ...rows.map(r => Math.max(r.hi, r.gust ?? 0))) * 1.04, at = v => (v / max * 100).toFixed(1) + '%';
-  return `<div class="lanes">${rows.map(r => { const own = r.m === 'blend', text = spd(r.lo) === spd(r.hi) ? spd(r.hi) : `${spd(r.lo)}–${spd(r.hi)}`, tag = own ? 'div' : 'button';
-    return `<${tag} ${own ? '' : `type="button" data-m="${r.m}"`} class="lane ${own ? 'own' : ''}"><span>${esc(modelName(r.m))}<small>${own ? 'all models' : r.m === D.forecast?.skill?.best ? 'closest lately' : `${Math.round(share(r.m) * 100)}% of blend`}</small></span><span class="trk"><i style="width:${at(r.hi)};background:${tint(strength(r.hi))}"></i>${r.gust == null ? '' : `<u style="left:${at(r.gust)}"></u>`}</span><b>${text}</b><span class="dr">${arrow(r.dir, 13)} ${point(r.dir)}</span></${tag}>`; }).join('')}</div>
-    <p class="dim">Bar: wind, ${unit()}. Orange tick: gust, where the model gives one. Tap a model for its record.</p>`;
-}
+export const lanes = rows => windRows(rows.map(r => ({...r, ...(r.m === 'blend' ? {cls: 'own', name: 'Forecast', sub: 'weighted blend'} : {attrs: `data-m="${r.m}"`, name: esc(modelName(r.m)), sub: r.m === D.forecast?.skill?.best ? 'closest lately' : `${Math.round(share(r.m) * 100)}% of blend`})})))
+  + '<p class="dim">Not every model gives a gust. Tap a model for its record.</p>';
 
 export const hourPage = t => () => {
   const f = D.forecast, b = f.blend.find(r => r.t === t), ts = (f.blend.length ? f.blend : Object.values(f.models)[0].rows).map(r => r.t), i = ts.indexOf(t);
@@ -83,13 +80,13 @@ export const modelPage = m => () => {
   const lean = r?.bias == null ? null : Math.abs(r.bias) < 0.75 ? 'no lean' : `usually ${dec(Math.abs(r.bias))} too ${r.bias > 0 ? 'strong' : 'light'}`;
   return {title: esc(modelName(m)), sub: `${m === k?.best && k.ready ? 'Closest near here lately. ' : ''}${D.state.model_km?.[m] ?? '–'} km grid${x?.run ? `, run started ${when(x.run)}` : ''}${x ? `, covers until ${when(x.rows.at(-1).t)}` : ''}`,
     html: `<dl class="key grid">${fact('Share of blend', `${Math.round(share(m) * 100)}%`)}${k?.ready && r?.error != null ? fact('Off by', dec(r.error), 'on average, a day ahead') + fact('Lean', `<span class="sm">${lean}</span>`) + fact('Direction', r.dir == null ? null : `${Math.round(r.dir)}°`, 'average error') : ''}</dl>
-      ${rows.length ? `<h3>${dayName(rows[0].t)}</h3><div id="mch"></div>${legend([[modelName(m), 'var(--gust)'], ['Its gusts', 'var(--gust)', 'dash'], ['Weighted blend', 'var(--ink)']])}` : '<p class="empty">This model has no values for this day.</p>'}
+      ${rows.length ? `<h3>${dayName(rows[0].t)}</h3><div id="mch"></div>${legend([[modelName(m), 'var(--pick)'], ['Its gusts', 'var(--gust)', 'dash'], ['Forecast (blend)', 'var(--ink)']])}` : '<p class="empty">This model has no values for this day.</p>'}
       ${k?.ready && r?.stations.length ? `<h3>How far off at each station</h3><table class="num"><thead><tr><th>Station</th><th>Wind</th><th>Direction</th><th>Hours</th></tr></thead><tbody>${r.stations.map(s => `<tr><th>${esc(station(s.station)?.short)}<small> ${Math.round(k.stations.find(q => q.id === s.station).km)} km</small></th><td><b>${dec(s.wind)}</b></td><td>${s.dir == null ? '–' : Math.round(s.dir) + '°'}</td><td>${s.n}</td></tr>`).join('')}</tbody></table>` : ''}
       <div class="bar"><button type="button" id="mf">Compare it in Models</button></div>`,
     after: d => {
       $('#mf').onclick = () => { save({focus: m}); closeSheet(); if (location.hash === '#models') dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = 'models'; };
-      if (rows.length) chart($('#mch'), {x0: rows[0].t, x1: rows.at(-1).t, label: `${modelName(m)} against the blend`, panels: [{title: `Wind, ${unit()}`, h: 130, floor: conv(12), fmt: v => Math.round(v), unit: unit(), series: [{name: 'Its gust', color: 'var(--gust)', pts: col(rows, 'gust'), dash: '5 4', w: 1.5, gap: 3700}, {name: modelName(m), color: 'var(--gust)', pts: col(rows, 'wind'), w: 2.5, gap: 3700}, {name: 'Blend', color: 'var(--ink)', pts: col(blend, 'wind'), gap: 3700}]},
-        {title: 'Direction, from', h: 80, dir: true, fmt: v => `${point(v)} ${deg(v)}`, series: [{name: 'Its direction', color: 'var(--gust)', pts: rows.map(q => [q.t, q.dir]), kind: 'dots', gap: 3700}, {name: 'Blend from', color: 'var(--ink)', pts: blend.map(q => [q.t, q.dir]), kind: 'dots', gap: 3700}]}]});
+      if (rows.length) chart($('#mch'), {x0: rows[0].t, x1: rows.at(-1).t, label: `${modelName(m)} against the blend`, panels: [{title: `Wind, ${unit()}`, h: 130, floor: conv(12), fmt: v => Math.round(v), unit: unit(), series: [{name: 'Its gust', color: 'var(--gust)', pts: col(rows, 'gust'), dash: '5 4', w: 1.5, gap: 3700}, {name: modelName(m), color: 'var(--pick)', pts: col(rows, 'wind'), w: 2.5, gap: 3700}, {name: 'Blend', color: 'var(--ink)', pts: col(blend, 'wind'), gap: 3700}]},
+        {title: 'Direction, from', h: 80, dir: true, fmt: v => `${point(v)} ${deg(v)}`, series: [{name: 'Its direction', color: 'var(--pick)', pts: rows.map(q => [q.t, q.dir]), kind: 'dots', gap: 3700}, {name: 'Blend from', color: 'var(--ink)', pts: blend.map(q => [q.t, q.dir]), kind: 'dots', gap: 3700}]}]});
     }};
 };
 
@@ -105,6 +102,6 @@ export const dayPage = (date, choose) => () => {
 export const stationPage = (id, main) => () => {
   const s = station(id), o = s.latest;
   return {title: esc(s.name), sub: `${km(D.state.clubs[S.club], s).toFixed(1)} km from ${esc(D.state.club_short)}${s.height_m == null ? '' : `, ${s.height_m} m above sea level`}${o ? `. ${isStale(s) ? '<b class="badge show">Stale</b> ' : ''}Observed ${when(o.t)}, ${ago(o.t)}` : ''}`,
-    html: `${o ? `<dl class="key grid">${fact('Mean', spd(o.wind), unit())}${fact('Gust', o.gust == null ? null : spd(o.gust), unit())}${fact('From', o.dir == null ? null : `${arrow(o.dir, 18)} ${point(o.dir)}`, deg(o.dir))}</dl>` : '<p class="empty">No reading held</p>'}<div id="stc"></div>${dynamics(id)}${main ? '<div class="bar"><button type="button" id="su">Make this my main station</button></div>' : ''}`,
+    html: `${o ? `<dl class="key grid">${fact('Wind', spd(o.wind), unit())}${fact('Gust', o.gust == null ? null : spd(o.gust), unit())}${fact('From', o.dir == null ? null : from(o.dir, 18), deg(o.dir))}</dl>` : '<p class="empty">No reading held</p>'}<div id="stc"></div>${dynamics(id)}${main ? '<div class="bar"><button type="button" id="su">Make this my main station</button></div>' : ''}`,
     after: () => { windChart($('#stc'), 6, id, false); if ($('#su')) $('#su').onclick = () => { closeSheet(); main(id); }; }};
 };

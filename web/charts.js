@@ -107,28 +107,16 @@ function paint(el, spec) {
 }
 export const legend = items => `<div class="legend">${items.map(([n, c, k]) => `<span><i class="${k || ''}" style="--c:${c}"></i>${esc(n)}</span>`).join('')}</div>`;
 
-export function compass(d, speed, unitName, arc, dots = []) {
-  const P = (a, r) => [Math.sin(a * Math.PI / 180) * r, -Math.cos(a * Math.PI / 180) * r].map(v => v.toFixed(1)).join(' ');
-  let s = '';
-  for (let a = 0; a < 360; a += 10) s += `<path class="${a % 90 ? a % 30 ? 't1' : 't2' : 't3'}" d="M${P(a, 88)}L${P(a, a % 30 ? 84 : 80)}"/>`;
-  if (arc && arc.width > 0) s += `<path class="arc" d="M${P(arc.from, 88)}A88 88 0 ${arc.width > 180 ? 1 : 0} 1 ${P(arc.from + arc.width, 88)}"/>`;
-  s += ['N', 'E', 'S', 'W'].map((c, i) => `<text class="card" x="${P(i * 90, 69).split(' ')[0]}" y="${+P(i * 90, 69).split(' ')[1] + 5}">${c}</text>`).join('');
-  dots.forEach(a => { const [x, y] = P(a, 97).split(' '); s += `<circle class="md" cx="${x}" cy="${y}" r="4.5"/>`; });
-  if (d != null) s += `<path class="needle" transform="rotate(${d})" d="M0-76 8-100 0-94-8-100z"/>`;
-  return `<svg class="compass" viewBox="-103 -103 206 206" aria-hidden="true">${s}<text class="big${String(speed).length > 2 ? ' lg' : ''}" y="${String(speed).length > 2 ? 12 : 16}">${speed}</text><text class="unit" y="36">${unitName}</text></svg>`;
-}
-
-// The Live dial: a large arrow blowing the way the wind blows, with the speed at its heart.
-// trail: [[direction, opacity]] of earlier readings; ghost: the forecast direction.
-export function windDial(d, speed, unitName, arc, trail = [], ghost = null) {
-  const at = (a, r) => [Math.sin(a * Math.PI / 180) * r, -Math.cos(a * Math.PI / 180) * r].map(v => +v.toFixed(1)), P = (a, r) => at(a, r).join(' ');
+// The one wind dial. A large arrow blows the way the wind blows, with the speed at its heart.
+// Teal when measured, dark when forecast. arc: spread of direction; dots: [[direction, opacity]]; ghost: the forecast, beside a measured arrow.
+export function windDial({dir, text, unit, arc, dots = [], ghost = null, forecast = false}) {
+  const at = (a, r) => [Math.sin(a * Math.PI / 180) * r, -Math.cos(a * Math.PI / 180) * r].map(v => +v.toFixed(1)), P = (a, r) => at(a, r).join(' '), n = String(text).length, hub = n > 3 ? 50 : 42;
   let s = '<circle class="face" r="92"/>';
   for (let a = 0; a < 360; a += 10) s += `<path class="${a % 90 ? a % 30 ? 't1' : 't2' : 't3'}" d="M${P(a, 92)}L${P(a, a % 30 ? 88 : 84)}"/>`;
   if (arc && arc.width > 0) s += `<path class="arc" d="M${P(arc.from, 92)}A92 92 0 ${arc.width > 180 ? 1 : 0} 1 ${P(arc.from + arc.width, 92)}"/>`;
   ['N', 'E', 'S', 'W'].forEach((c, i) => { const [x, y] = at(i * 90, 108); s += `<text class="card" x="${x}" y="${y + 5.5}">${c}</text>`; });
-  trail.forEach(([a, o]) => { const [x, y] = at(a, 92); s += `<circle class="tr" cx="${x}" cy="${y}" r="4.5" opacity="${o.toFixed(2)}"/>`; });
-  if (d != null) s += `<path class="wind" transform="rotate(${d})" d="M-15-82 0-72 15-82V20H42L0 82-42 20H-15z"/>`;
-  if (ghost != null) s += `<path class="ghost" transform="rotate(${ghost})" d="M0-78 10-104 0-97-10-104z"/>`;
-  const n = String(speed).length;
-  return `<svg class="compass dialw" viewBox="-120 -120 240 240" aria-hidden="true">${s}<circle class="hub" r="42"/><text class="big" y="${n > 2 ? 9 : 13}" style="font-size:${n > 2 ? 36 : 50}px">${speed}</text><text class="unit" y="29">${unitName}</text></svg>`;
+  dots.forEach(([a, o]) => { const [x, y] = at(a, 92); s += `<circle class="${forecast ? 'md' : 'tr'}" cx="${x}" cy="${y}" r="4.5" opacity="${o.toFixed(2)}"/>`; });
+  if (dir != null) s += `<path class="wind" transform="rotate(${dir})" d="M-15-84 0-74 15-84V20H${hub}L0 84-${hub} 20H-15z"/>`;
+  if (ghost != null) s += `<path class="ghost" transform="rotate(${ghost})" d="M0-72 10-98 0-91-10-98z"/>`;
+  return `<svg class="dialw ${forecast ? 'fc' : ''}" viewBox="-120 -120 240 240" aria-hidden="true">${s}<circle class="hub" r="${hub}"/><text class="big" y="${n > 2 ? 9 : 13}" style="font-size:${[50, 50, 50, 36, 36, 31, 26, 23][Math.min(7, n)]}px">${text}</text><text class="unit" y="29">${unit}</text></svg>`;
 }
