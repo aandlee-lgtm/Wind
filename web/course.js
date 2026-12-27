@@ -139,7 +139,7 @@ export function editor(el, changed) {
     $('#mu', el).disabled = !m.seq.length; c.disabled = !m.pts.length;
     if (kind !== 'map') return;
     c.textContent = m.seq.length || !m.pts.length ? 'New course' : 'Remove all';
-    $('#ml', el).innerHTML = m.pts.map((_, i) => `<button type="button" class="chip" data-mk="${i}">${label(m, i) && m.pts[i][2] ? `<b>${label(m, i)}</b> ` : ''}${esc(title(m, i))}</button>`).join('') + '<button type="button" class="chip" id="mp">Add by position</button><button type="button" class="chip" id="mz">Back to club</button>' + `<button type="button" class="chip" id="mt0" aria-pressed="${!!S.detail}">Streets and buoys</button>`;
+    $('#ml', el).innerHTML = m.pts.map((_, i) => `<button type="button" class="chip" data-mk="${i}">${label(m, i) && m.pts[i][2] ? `<b>${label(m, i)}</b> ` : ''}${esc(title(m, i))}</button>`).join('') + '<button type="button" class="chip" id="mp">Add by position</button><button type="button" class="chip" id="mz">Back to club</button>' + `<button type="button" class="chip" id="mt0" aria-pressed="${!!S.detail}">Full colour</button>`;
     $('#mt0', el).onclick = e => { save({detail: !S.detail}); e.currentTarget.setAttribute('aria-pressed', !!S.detail); if (cmap) drawBase(); };
     $$('[data-mk]', el).forEach(b => b.onclick = () => sheet(markPage(+b.dataset.mk)));
     $('#mp', el).onclick = () => sheet(markPage(null));
@@ -189,8 +189,7 @@ export function editor(el, changed) {
   function drawBase() {
     const L = window.L, url = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', o = {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'};
     base.clearLayers();
-    if (!S.detail) { twoTone(L, url, o).addTo(base); return; }
-    L.tileLayer(url, o).addTo(base);
+    (S.detail ? L.tileLayer(url, o) : twoTone(L, url, o)).addTo(base);
     L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {maxZoom: 18, attribution: 'Sea marks © <a href="https://www.openseamap.org/">OpenSeaMap</a>'}).addTo(base);
   }
   function drawMap() {

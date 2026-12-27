@@ -1,5 +1,6 @@
-// The course map in two tones, water and land. OpenStreetMap's own tiles, recoloured on the device.
-const WATER = [190, 217, 228], LAND = [240, 236, 226], N = 256, W = N + 1;
+// The course map without its colours: two tones, water and land, with names, roads and other markings in one muted ink.
+// OpenStreetMap's own tiles, recoloured on the device.
+const WATER = [190, 217, 228], LAND = [240, 236, 226], INK = [74, 92, 101], N = 256, W = N + 1;
 
 // OpenStreetMap's water is pale blue: more blue than green, more green than red. Railways and stations are nearer purple.
 // Lettering, its white edge and thin dark lines lie over both, so they count as neither.
@@ -22,7 +23,9 @@ export function recolour(px) {
       if (w + d > r * r) break;
     }
     const i = (y * N + x) * 4, k = Math.min(1, Math.max(0, (share - 0.4) * 5));
-    for (let n = 0; n < 3; n++) px[i + n] = LAND[n] + (WATER[n] - LAND[n]) * k;
+    // Fills are flattened to the tone. Whatever is darker than a fill is a marking; white roads stay just lighter than the land.
+    const light = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11, t = Math.min(1, Math.max(0, (light - 70) / 125)), road = (1 - k) * Math.max(0, light - 238) / 17;
+    for (let n = 0; n < 3; n++) { const tone = LAND[n] + (WATER[n] - LAND[n]) * k; px[i + n] = INK[n] + (tone + (255 - tone) * road - INK[n]) * t; }
     px[i + 3] = 255;
   }
 }
