@@ -34,9 +34,9 @@ class Base(unittest.TestCase):
     def obs(self, sid="94769", ages=(300, 900, 2100), **k):
         self.db.put_obs([dict(dict(station=sid, t=self.now - a, wind=12, gust=16, dir=40), **k) for a in ages], "TEST", self.now)
 
-    def fc(self, area="central", fetched=None, base=None, wind=10):
+    def fc(self, area="central", fetched=None, base=None, wind=10, step=1800):
         base = base or self.now // 3600 * 3600
-        rows = [dict(t=base + i * 3600, wind=wind + i % 3, gust=18, dir=(350 + 5 * i) % 360, pop=20, pres=1010) for i in range(-2, 60)]
+        rows = [dict(t=t, wind=wind + (t - base) // 3600 % 3, gust=18, dir=(350 + 5 * (t - base) / 3600) % 360, pop=20, pres=1010) for t in range(base - 7200, base + 60 * 3600, step)]
         for m in config.MODELS:
             self.db.put_fc(area, m, rows, None, fetched or self.now)
 
@@ -89,7 +89,7 @@ class Planning(Base):
         r = self.svc.session(dict(date=d, start="22:00", minutes="240"))
         self.assertEqual(r["end"] - r["start"], 4 * 3600)
         self.assertNotEqual(calc.local(r["start"]).day, calc.local(r["end"]).day)
-        self.assertEqual(r["summaries"]["gfs_global"]["n"], 5)
+        self.assertEqual(r["summaries"]["gfs_global"]["n"], 9)
 
     def test_restart_fetches_at_once_only_when_a_model_is_missing(self):
         self.fc()
@@ -99,10 +99,18 @@ class Planning(Base):
         with mock.patch.dict(config.MODELS, {"new_model": dict(name="New", meta=None, km=5)}):
             self.assertEqual(c.first_wait("models:sydney"), 0)
 
+    def test_hourly_only_rows_are_replaced_at_once(self):
+        self.fc(fetched=self.now - 60, step=3600)
+        self.db.mark("models:sydney", True)
+        self.assertEqual(Collector(self.db, log=lambda *_: None).first_wait("models:sydney"), 0)
+        self.assertFalse(any(r["t"] % 3600 for r in self.svc.forecast({})["blend"]))
+        self.fc()  # the same hours with the same values, and half past added
+        self.assertTrue(any(r["t"] % 3600 for r in self.svc.forecast({})["blend"]))
+
     def test_blend_shown_and_old_model_choice_still_works(self):
         self.fc()
         r = self.svc.session(dict(start="22:00", model="ecmwf_ifs025"))
-        self.assertEqual((r["primary"], r["blend"]["n"]), ("ecmwf_ifs", 4))
+        self.assertEqual((r["primary"], r["blend"]["n"]), ("ecmwf_ifs", 7))
         self.assertIn("Weighted blend of the models:", self.svc.briefing(dict(start="22:00"))["text"])
         f = self.svc.forecast({})
         self.assertEqual(f["blend"][0]["n"], len(config.MODELS))

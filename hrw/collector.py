@@ -144,15 +144,17 @@ class Collector:
         return min(30 * 2 ** (fails - 1), 900) * random.uniform(0.7, 1.3)
 
     def first_wait(self, job):
-        """A restart does not re-hit providers early, unless an update added a model that is not held yet."""
+        """A restart does not re-hit providers early, unless an update added a model or the half-hours and they are not held yet."""
         sid, scope = job.split(":")
         s = self.db.sources().get(job)
         if not s or not s["success"] or s["fails"]:
             return 0
-        if sid == "models" and not all(self.db.latest_fc(config.venue(scope)["area"], m)["rows"] for m in config.MODELS):
+        if sid == "models" and not all(any(r["t"] % 3600 for r in self.db.latest_fc(config.venue(scope)["area"], m)["rows"]) for m in config.MODELS):
             return 0
-        if sid == "marine" and "cur" not in (self.db.doc(job)[0] or {}):  # saved before current was collected
-            return 0
+        if sid == "marine":
+            held = self.db.doc(job)[0] or {}
+            if "cur" not in held or not any(r["t"] % 3600 for r in held["rows"]) and not any(t % 3600 for t, _ in held["sea"]):
+                return 0
         return max(0, s["success"] + config.SCHEDULE[sid]["every"] - time.time())
 
     def loop(self, job):

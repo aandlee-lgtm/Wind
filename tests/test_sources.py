@@ -121,14 +121,31 @@ class Models(unittest.TestCase):
     def test_missing_model_is_omitted_not_zeroed(self):
         got, _ = openmeteo.parse_forecast(self.payload(icon_global=[None, None]))
         self.assertNotIn("icon_global", got)
-        self.assertEqual(got["gfs_global"][1]["wind"], 11)
+        self.assertEqual([r["wind"] for r in got["gfs_global"]], [10, 11, 11])  # no half-past figure: the next one
         self.assertIsNone(got["gfs_global"][0]["gust"])
 
     def test_gust_below_mean_dropped(self):
         p = self.payload()
         p["hourly"]["wind_gusts_10m_gfs_global"] = [8, 15]
         got, _ = openmeteo.parse_forecast(p)
-        self.assertEqual([r["gust"] for r in got["gfs_global"]], [None, 15])
+        self.assertEqual([r["gust"] for r in got["gfs_global"]], [None, 15, 15])
+
+    def test_half_past_uses_the_providers_figure_then_the_next_hours(self):
+        p, m = self.payload(), "_gfs_global"
+        p["hourly"].update({"precipitation" + m: [0, 2], "wind_gusts_10m" + m: [14, 18]})
+        p["minutely_15"] = {"time": ["2026-12-25T00:15", "2026-12-25T00:30"], "wind_speed_10m" + m: [1, 10.4], "wind_direction_10m" + m: [1, 0], "wind_gusts_10m" + m: [1, None]}
+        got, _ = openmeteo.parse_forecast(p)
+        a, half, b = got["gfs_global"]
+        self.assertEqual((half["t"] - a["t"], b["t"] - half["t"]), (1800, 1800))
+        self.assertEqual((half["wind"], half["dir"], half["gust"], half["rain"]), (10.4, 0, 18, 2))
+        self.assertEqual([got["icon_global"][1][k] for k in ("wind", "dir")], [11, 10])  # speed and direction from the same hour
+        p["minutely_15_units"] = {"wind_speed_10m" + m: "km/h"}
+        with self.assertRaises(ValueError):
+            openmeteo.parse_forecast(p)
+
+    def test_half_past_is_never_made_up_across_a_gap(self):
+        p = self.payload(gfs_global=[10, None])
+        self.assertEqual(len(openmeteo.parse_forecast(p)[0]["gfs_global"]), 1)
 
     def test_wrong_unit_or_empty_rejected(self):
         with self.assertRaises(ValueError):

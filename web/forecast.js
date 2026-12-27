@@ -122,7 +122,7 @@ function tiles(s, f, op, own, range) {
   const sums = ranked().filter(q => s.summaries[q]).map(q => [q, s.summaries[q]]);
   if (e && sums.length > 1) {
     const mids = sums.map(([, q]) => (q.wind_min + q.wind_max) / 2), top = Math.max(20, ...mids) * 1.05, mid = (s.blend.wind_min + s.blend.wind_max) / 2;
-    add('models', 'Do models agree?', e.gap <= 3 ? 'Yes' : e.gap <= 6 ? 'Partly' : 'No', `${spd(e.lo)} to ${spd(e.hi)} ${unit()}`, icon(e.gap <= 3 ? 'level' : 'spread'), e.gap > 6, 'What each model says', () => ({html: `${x.Agreement || ''}${x.Changed || ''}${lanes([{m: 'blend', lo: s.blend.wind_min, hi: s.blend.wind_max, gust: s.blend.gust_max, dir: s.blend.dir_mean}, ...sums.map(([q, v]) => ({m: q, lo: v.wind_min, hi: v.wind_max, gust: v.gust_max, dir: v.dir_mean}))])}<p><a href="#models">Hour by hour in Models</a></p>`}));
+    add('models', 'Do models agree?', e.gap <= 3 ? 'Yes' : e.gap <= 6 ? 'Partly' : 'No', `${spd(e.lo)} to ${spd(e.hi)} ${unit()}`, icon(e.gap <= 3 ? 'level' : 'spread'), e.gap > 6, 'What each model says', () => ({html: `${x.Agreement || ''}${x.Changed || ''}${lanes([{m: 'blend', lo: s.blend.wind_min, hi: s.blend.wind_max, gust: s.blend.gust_max, dir: s.blend.dir_mean}, ...sums.map(([q, v]) => ({m: q, lo: v.wind_min, hi: v.wind_max, gust: v.gust_max, dir: v.dir_mean}))])}<p><a href="#models">Every half-hour in Models</a></p>`}));
     out.at(-1).extra = `<span class="mt">${mids.map(v => `<u style="left:${v / top * 100}%"></u>`).join('')}<i style="left:${mid / top * 100}%"></i></span>`;
   }
   const b = e?.bom;
@@ -148,7 +148,7 @@ function paint(box, rest, s, f) {
   const [h, mi] = hm(s.start).split(':').map(Number), mid0 = s.start - h * 3600 - mi * 60, x0 = Math.min(s.start - 1800, mid0 + 5.5 * 3600), x1 = Math.max(s.end + 1800, mid0 + 21.5 * 3600), rows = own.filter(r => r.t >= x0 + 1200 && r.t <= x1 - 1200);
   const T = tiles(s, f, op, own, [x0, x1]), late = s.sun && s.end > s.sun.set, x = explain(s);
   const span = (a, b) => `${dow(a)} ${hm(a)}–${hm(b)}`, count = Object.keys(s.summaries).length;
-  const hint = `<span>Tap an hour, or <b>press and hold</b> for every model. Slide the ${(s.end - s.start) / 3600} h block to change your time.</span>`;
+  const hint = `<span>Tap a time, or <b>press and hold</b> for every model. Slide the ${(s.end - s.start) / 3600} h block to change your time.</span>`;
   box.classList.remove('busy');
   box.innerHTML = `<section class="wide lead">
     ${w.status !== 'ok' ? '<p class="flag grey">Warning feed unavailable. Check BOM before launching.</p>' : w.items.map(q => `<p class="flag red">Warning: ${esc(q.title)}, ${esc(q.areas.join(', ') || 'see official text')}</p>`).join('')}

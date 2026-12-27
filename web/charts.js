@@ -52,7 +52,7 @@ function paint(el, spec) {
     for (const s of p.series) {
       const pts = inside(s).filter(q => q[1] != null), gap = s.gap || 2700;
       if (s.kind === 'bar') {
-        const bw = Math.min(24, Math.max(2, w * 3600 / (x1 - x0) - 2));
+        const every = Math.min(3600, ...pts.slice(1).map((q, i) => q[0] - pts[i][0])), bw = Math.min(24, Math.max(2, w * every / (x1 - x0) - 2));
         pts.forEach(([t, v]) => { if (v > 0) svg += `<rect class="bar" x="${X(t) - bw / 2}" y="${Y(v)}" width="${bw}" height="${top + p.h - Y(v)}" rx="2" style="fill:${s.color}"/>`; });
       } else {
         const runs = [];

@@ -59,6 +59,8 @@ RENAMED_MODELS = {"ecmwf_ifs025": "ecmwf_ifs", "middle": "blend"}  # phones may 
 MIN_BLEND = 3  # fewest models that can be blended
 FC_VARS = ["wind_speed_10m", "wind_gusts_10m", "wind_direction_10m", "precipitation_probability",
            "precipitation", "pressure_msl", "temperature_2m", "uv_index", "visibility"]
+# Asked for at half past too. Rain is a total and UV an average over the hour, so those keep the hour's figure.
+HALF_VARS = [v for v in FC_VARS if v not in ("precipitation", "uv_index")]
 OFFSHORE = dict(lat=-33.85, lon=151.40, name="Offshore, east of Sydney Heads")
 CUSTOM_BOX = dict(lat=(-34.10, -33.60), lon=(151.00, 151.50))
 

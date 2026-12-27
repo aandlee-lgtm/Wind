@@ -8,6 +8,8 @@ from .. import config
 
 RENAME = dict(wind_speed_10m="wind", wind_gusts_10m="gust", wind_direction_10m="dir", precipitation_probability="pop",
               precipitation="rain", pressure_msl="pres", temperature_2m="temp", uv_index="uv", visibility="vis")
+LONG = {short: var for var, short in RENAME.items()}
+SEA = dict(hs="wave_height", tp="wave_period", dir="wave_direction", swell="swell_wave_height", swell_tp="swell_wave_period", swell_dir="swell_wave_direction")
 
 
 def get(url, params=None):
@@ -41,19 +43,41 @@ def fetch_forecast(points, cell="land"):
     data = get(config.OM_FORECAST, dict(
         latitude=",".join(str(p["lat"]) for p in points), longitude=",".join(str(p["lon"]) for p in points),
         hourly=",".join(config.FC_VARS), daily="sunrise,sunset", models=",".join(config.MODELS), wind_speed_unit="kn",
-        timezone="UTC", past_hours=6, forecast_hours=168, cell_selection=cell))
+        timezone="UTC", past_hours=6, forecast_hours=168, cell_selection=cell,
+        minutely_15=",".join(config.HALF_VARS), past_minutely_15=28, forecast_minutely_15=672))
     return data if isinstance(data, list) else [data]
 
 
+def quarters(d):
+    """A lookup of the 15-minute block: value(name, epoch), None where it holds nothing."""
+    block = d.get("minutely_15") or {}
+    at = {utc(t): i for i, t in enumerate(block.get("time") or [])}
+    return lambda name, t: (block.get(name) or [None] * len(at))[at[t]] if t in at else None
+
+
+def halves(rows, value, lead):
+    """Hourly rows with half past added between them. value(key, t) is the provider's own figure for that time.
+    Where it has none the next hour's is used, and without `lead` the whole next row is, so speed and direction stay a pair."""
+    out = []
+    for a, b in zip(rows, rows[1:] + [None]):
+        out.append(a)
+        if b and b["t"] - a["t"] == 3600:
+            t = a["t"] + 1800
+            got = {k: value(k, t) for k in b if k != "t"}
+            out.append(dict(b, t=t) if got[lead] is None else dict({k: b[k] if v is None else v for k, v in got.items()}, t=t))
+    return out
+
+
 def parse_forecast(d):
-    units = d["hourly_units"]
+    units, quarter = d["hourly_units"], quarters(d)
     times = [utc(t) for t in d["hourly"]["time"]]
     out = {}
     for model in config.MODELS:
-        if units.get("wind_speed_10m_" + model) not in ("kn", None):
+        if {units.get("wind_speed_10m_" + model), (d.get("minutely_15_units") or {}).get("wind_speed_10m_" + model)} - {"kn", None}:
             raise ValueError("unexpected wind unit")
         cols = {short: d["hourly"].get(var + "_" + model) or [None] * len(times) for var, short in RENAME.items()}
         rows = [dict({k: v[i] for k, v in cols.items()}, t=t) for i, t in enumerate(times)]
+        rows = halves(rows, lambda k, t: quarter(LONG[k] + "_" + model, t), "wind")
         rows = [r for r in rows if r["wind"] is not None]
         for r in rows:  # some models take gust and mean from different grids, which can disagree
             if r["gust"] is not None and r["gust"] < r["wind"]:
@@ -90,17 +114,19 @@ def fetch_past(points, cell, days):
 
 
 def fetch_marine(point, sea_level=False):
-    hourly = "wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction,ocean_current_velocity,ocean_current_direction"
+    want = ",".join([*SEA.values(), "ocean_current_velocity", "ocean_current_direction"] + ["sea_level_height_msl"] * sea_level)
     d = get(config.OM_MARINE, dict(latitude=point["lat"], longitude=point["lon"], timezone="UTC", past_days=1, forecast_days=8, wind_speed_unit="kn",  # the unit also sets the current's
-                                   hourly=hourly + (",sea_level_height_msl" if sea_level else "")))
-    h = d["hourly"]
-    rows = [dict(t=utc(t), hs=h["wave_height"][i], tp=h["wave_period"][i], dir=h["wave_direction"][i], swell=h["swell_wave_height"][i],
-                 swell_tp=h["swell_wave_period"][i], swell_dir=h["swell_wave_direction"][i]) for i, t in enumerate(h["time"])]
-    rows = [r for r in rows if r["hs"] is not None]
-    sea = [[utc(t), v] for t, v in zip(h["time"], h.get("sea_level_height_msl") or []) if v is not None]
-    if d["hourly_units"].get("ocean_current_velocity") not in ("kn", None):
+                                   hourly=want, minutely_15=want))
+    if {d["hourly_units"].get("ocean_current_velocity"), (d.get("minutely_15_units") or {}).get("ocean_current_velocity")} - {"kn", None}:
         raise ValueError("unexpected current unit")
-    cur = [[utc(t), v, a] for t, v, a in zip(h["time"], h.get("ocean_current_velocity") or [], h.get("ocean_current_direction") or []) if v is not None and a is not None]  # heading towards
+    h, quarter = d["hourly"], quarters(d)
+
+    def series(names, lead):
+        rows = [dict({k: (h.get(v) or [None] * len(h["time"]))[i] for k, v in names.items()}, t=utc(t)) for i, t in enumerate(h["time"])]
+        return [r for r in halves(rows, lambda k, t: quarter(names[k], t), lead) if r[lead] is not None]
+    rows = series(SEA, "hs")
+    sea = [[r["t"], r["h"]] for r in series(dict(h="sea_level_height_msl"), "h")]
+    cur = [[r["t"], r["kn"], r["to"]] for r in series(dict(kn="ocean_current_velocity", to="ocean_current_direction"), "kn") if r["to"] is not None]  # heading towards
     if not rows and not sea:
         raise ValueError("no wave or sea-level data here")
     return dict(point=point, grid=dict(lat=d["latitude"], lon=d["longitude"]), rows=rows, sea=sea, cur=cur)

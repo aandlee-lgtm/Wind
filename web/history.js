@@ -23,15 +23,17 @@ async function load() {
   paint($('#ho'), h.value, s.value);
 }
 
-const hours = d => [...Array(Math.round((d.end - d.day) / 3600))].map((_, i) => {
-  const t = d.day + i * 3600, r = d.rows.filter(x => x.t >= t && x.t < t + 3600);
-  return {t, n: r.length, wind: r.length ? r.reduce((a, x) => a + x.wind, 0) / r.length : null, dir: vmean(r.map(x => x.dir)), gust: Math.max(...r.map(x => x.gust ?? -1))};
+// Two rows a day: the half-hour from each hour, and the half-hour from half past.
+const halves = d => [...Array(Math.round((d.end - d.day) / 1800))].map((_, i) => {
+  const t = d.day + i * 1800, r = d.rows.filter(x => x.t >= t && x.t < t + 1800);
+  return {t, n: r.length, wind: r.length ? r.reduce((a, x) => a + x.wind, 0) / r.length : null, dir: vmean(r.map(x => x.dir))};
 });
 function heat(days) {
-  return `<div class="heat" role="table" aria-label="Hourly mean wind by day"><div class="hr" role="row"><span role="columnheader"></span>${[...Array(24)].map((_, i) => `<span role="columnheader">${i % 3 ? '' : i}</span>`).join('')}</div>${days.map(d => `<div class="hr" role="row"><span role="rowheader">${dow(d.day)}</span>${hours(d).slice(0, 24).map(c => {
+  const cell = c => {
     const l = c.n ? `${hm(c.t)}: ${spd(c.wind)} ${unit()} from ${point(c.dir)}, ${c.n} samples` : `${hm(c.t)}: no data`;
-    return `<span role="cell" tabindex="-1" class="c ${c.n ? '' : 'gap'}" ${c.n ? `style="${band(bin(c.wind))}"` : ''} title="${l}" aria-label="${l}">${c.n ? arrow(c.dir, 12) : ''}</span>`; }).join('')}</div>`).join('')}</div>
-    ${strengthKey(true)}`;
+    return `<span role="cell" tabindex="-1" class="c ${c.n ? '' : 'gap'}" ${c.n ? `style="${band(bin(c.wind))}"` : ''} title="${l}" aria-label="${l}">${c.n ? arrow(c.dir, 12) : ''}</span>`; };
+  return `<div class="heat" role="table" aria-label="Half-hourly mean wind by day"><div class="hr" role="row"><span role="columnheader"></span>${[...Array(24)].map((_, i) => `<span role="columnheader">${i % 3 ? '' : i}</span>`).join('')}</div>${days.map(d => { const all = halves(d).slice(0, 48); return [0, 1].map(k => `<div class="hr ${k ? 'half' : ''}" role="row"><span role="rowheader">${k ? ':30' : dow(d.day)}</span>${all.filter((_, i) => i % 2 === k).map(cell).join('')}</div>`).join(''); }).join('')}</div>
+    <p class="dim">Upper row of each day: from the hour. Lower row: from half past.</p>${strengthKey(true)}`;
 }
 function rose(rows) {
   const r = rows.filter(x => x.dir != null && x.wind > 0), N = 16, c = [...Array(N)].map(() => [0, 0, 0, 0, 0, 0]);
@@ -47,7 +49,7 @@ const mins = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.
 
 function paint(box, h, sim) {
   const st = station(h.station), q = h.summary, sec = h.sector;
-  box.innerHTML = `<section class="wide"><h2>${esc(st.name)}, hour by hour <small>measured, archive from ${h.archive_from ? dayName(h.archive_from) : '–'}</small></h2>${heat(h.days)}</section>
+  box.innerHTML = `<section class="wide"><h2>${esc(st.name)}, every half-hour <small>measured, archive from ${h.archive_from ? dayName(h.archive_from) : '–'}</small></h2>${heat(h.days)}</section>
     <section class="wide"><h2>Same time of day <small>wind, ${unit()}</small></h2><div id="tod"></div>${legend([['Today, measured', 'var(--meas)'], ['Earlier days', 'var(--past)']])}</section>
     <section><h2>Wind rose <small>${h.days.length} days</small></h2>${rose(h.days.flatMap(d => d.rows))}</section>
     <section><h2>Sea-breeze arrival</h2><p>${sec.lo == null || sec.hi == null ? 'Open <b>Sea-breeze definition</b> above and enter the sector the breeze comes from on this coast.' : q.median == null ? `<b>${q.onsets}</b> arrivals on <b>${q.adequate}</b> of ${q.total} well-sampled days. A typical time needs five arrivals.` : `Median <b>${mins(q.median)}</b>, range ${mins(q.range[0])}–${mins(q.range[1])}, from ${q.onsets} arrivals on ${q.adequate} of ${q.total} well-sampled days.`}</p>

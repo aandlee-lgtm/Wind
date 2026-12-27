@@ -1,5 +1,6 @@
 """All values here are synthetic."""
 import unittest
+from zoneinfo import ZoneInfo
 
 from hrw import calc
 from hrw.calc import to_utc
@@ -173,6 +174,19 @@ class Session(unittest.TestCase):
         m = calc.moved(old, new, 0, 3 * 3600)
         self.assertEqual((m["wind"], round(m["turn"])), (3, 20))
         self.assertIsNone(calc.moved(old[:1], new, 0, 3 * 3600))
+
+    def test_half_hours_do_not_leak_past_the_window_or_change_the_hourly_shift(self):
+        rows = [dict(t=i * 1800, wind=10, gust=10 + i, dir=10 * i, pop=i) for i in range(12)]
+        r = calc.session(rows, 3600, 3 * 3600)
+        self.assertEqual((r["n"], r["gust_max"], r["pop_max"], r["max_step"]), (5, 16, 6, 20))
+
+    def test_afternoons_where_models_step_at_half_past(self):
+        tz = ZoneInfo("Australia/Adelaide")
+        noon = calc.to_utc("2026-12-26", "12:00", tz)
+        for step in (1800, 3600):
+            rows = [dict(t=t, n=3, wind=(t - noon) / 3600, lo=1, hi=2, dir=200) for t in range(noon // 3600 * 3600 - 3600, noon + 9 * 3600, step)]
+            a, = calc.afternoons(rows, tz, noon)
+            self.assertEqual((a["wind_min"], a["wind_max"]), (0, 6) if step == 1800 else (0.5, 5.5))
 
     def test_afternoons_only_when_complete(self):
         noon = to_utc("2026-12-26", "12:00")

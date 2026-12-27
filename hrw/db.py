@@ -55,8 +55,9 @@ class DB:
         old = self.latest_fc(area, model)
         if old["rows"]:
             prev = {r["t"]: [r[k] for k in FC_COLS] for r in old["rows"]}
-            same = all(prev.get(r["t"]) == [r.get(k) for k in FC_COLS] for r in rows if r["t"] in prev)
-            if same and rows[-1]["t"] <= old["rows"][-1]["t"]:
+            first, last = old["rows"][0]["t"], old["rows"][-1]["t"]  # a time inside the held span but not held is news too
+            same = all(prev.get(r["t"]) == [r.get(k) for k in FC_COLS] for r in rows if first <= r["t"] <= last)
+            if same and rows[-1]["t"] <= last:
                 return False
         with self.c as c:
             c.executemany("INSERT OR REPLACE INTO fc(area,model,fetched,t,run,%s) VALUES(%s)" % (

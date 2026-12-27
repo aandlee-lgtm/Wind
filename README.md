@@ -32,10 +32,10 @@ Restart the app. The importer refuses a table with missing days or highs and low
 |---|---|
 | Forecast | Opens first. The day in one picture: wind, gusts, direction, tide and your time on the water, which you slide to change. Tiles answer one question each, marked when worth a second look, and open the detail |
 | Strategy | Opens on a map of the water off your club. Tap your marks onto it, name them, or type their positions; the club keeps them for the next course. A standard shape or a traced picture also works. Then the end of the line nearer the wind, the side of each beat the forecast shift favours and how many models agree, your longer tack, current, and what to check before the start |
-| Models | Every value from every model, hour by hour: wind, gust, direction, rain, temperature, pressure, UV and visibility, with the weighted blend, the range, and each model's accuracy at nearby stations. Deeper colour is stronger wind |
+| Models | Every value from every model, on the hour and half past: wind, gust, direction, rain, temperature, pressure, UV and visibility, with the weighted blend, the range, and each model's accuracy at nearby stations. Deeper colour is stronger wind |
 | Live | The wind now on a dial and strength gauge, against the forecast and the last hour; whether it is building, easing or turning; every station compared; tide and weather |
 | Map | Measured and forecast wind in place, a time slider, your own pin |
-| History | Hourly heatmap, time-of-day curves, wind rose, sea-breeze arrival, model error |
+| History | Half-hourly heatmap, time-of-day curves, wind rose, sea-breeze arrival, model error |
 
 **Tap** for a quick look. **Press and hold** (or right-click) an hour, day, model or station for everything about it. With a keyboard, Enter on an hour opens the same panel.
 

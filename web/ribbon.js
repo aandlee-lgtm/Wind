@@ -5,7 +5,7 @@ import {press} from './look.js';
 const STEP = 1800, observers = new WeakMap();
 const nearest = (rows, t) => rows.reduce((a, r) => Math.abs(r.t - t) < Math.abs(a.t - t) ? r : a);
 
-// o: rows (hourly, knots), x0, x1, and optionally start, end, bom {top}, tide, hold(t), pick(row|null), slide(start, end, done)
+// o: rows (half-hourly, knots), x0, x1, and optionally start, end, bom {top}, tide, hold(t), pick(row|null), slide(start, end, done)
 export function ribbon(el, o) {
   const draw = () => paint(el, o);
   draw();
@@ -16,21 +16,21 @@ export function ribbon(el, o) {
 }
 
 function paint(el, o) {
-  const W = Math.max(260, el.clientWidth), {rows, x0, x1} = o, X = t => (t - x0) / (x1 - x0) * W, cw = W * 3600 / (x1 - x0), bw = Math.min(30, cw - 4);
+  const W = Math.max(260, el.clientWidth), {rows, x0, x1} = o, X = t => (t - x0) / (x1 - x0) * W, cw = W * STEP / (x1 - x0), bw = Math.min(30, cw - (cw < 16 ? 2 : 4));
   const top = Math.max(12, o.bom?.top ?? 0, ...rows.map(r => Math.max(r.wind ?? 0, r.gust ?? 0))) * 1.12, H0 = 44, H = 96, base = H0 + H, Y = v => base - v / top * H;
   const curve = o.tide?.curve || o.tide?.guide, tideH = curve ? 46 : 0, full = base + 20 + tideH, peak = rows.reduce((a, r) => (r.gust ?? -1) > (a?.gust ?? -1) ? r : a, null);
   let s = '';
-  // Values are hourly means, so each column is centred on its own time.
-  const every = cw < (spd(10).includes('.') ? 30 : 17) ? 2 : 1;
-  rows.forEach((r, i) => {
-    const x = X(r.t), show = i % every === 0;
+  // Each column is centred on its own time. Every column is drawn; numbers thin out to the hour, or two, when they would touch.
+  const need = spd(10).includes('.') ? 30 : 17, every = [1, 2, 4].find(n => cw * n >= need) || 6, onHour = rows.some(r => hm(r.t).endsWith(':00'));
+  rows.forEach(r => {
+    const x = X(r.t), [hh, mm] = hm(r.t).split(':').map(Number), show = onHour ? (hh * 2 + mm / 30) % every === 0 : hh % Math.ceil(every / 2) === 0;
     if (x < -1 || x > W + 1 || r.wind == null) return;
     if (r.gust != null) s += `<rect class="gb" x="${x - bw / 2}" width="${bw}" y="${Y(r.gust)}" height="${base - Y(r.gust)}" rx="3"/><line class="gc" x1="${x - bw / 2}" x2="${x + bw / 2}" y1="${Y(r.gust)}" y2="${Y(r.gust)}"/>`;
     s += `<rect class="wb" x="${x - bw / 2}" width="${bw}" y="${Y(r.wind)}" height="${base - Y(r.wind)}" rx="3" style="fill:${tint(strength(r.wind))}"/>`;
     if (show && r.dir != null) s += `<path class="ar" transform="translate(${x} 11) rotate(${r.dir + 180})" d="M0-7 4.5 6 0 3-4.5 6z"/>`;
     if (show) s += `<text class="n" x="${x}" y="35">${spd(r.wind)}</text>`;
     if (r.pop >= 30) s += `<circle class="wet" cx="${x}" cy="${base + 5}" r="2.5"/>`;
-    if (+hm(r.t).slice(0, 2) % 3 === 0) { const lab = hm(r.t).endsWith(':00') ? +hm(r.t).slice(0, 2) : hm(r.t); if (x > 14 && x < W - 14) s += `<text class="tick" x="${x}" y="${base + 17}" text-anchor="middle">${lab}</text>`; }
+    if (hh % 3 === 0 && (mm === 0 || !onHour)) { const lab = hm(r.t).endsWith(':00') ? +hm(r.t).slice(0, 2) : hm(r.t); if (x > 14 && x < W - 14) s += `<text class="tick" x="${x}" y="${base + 17}" text-anchor="middle">${lab}</text>`; }
   });
   const hid = o.bom && peak?.t >= o.start - 1800 && peak.t <= o.end + 1800 && Math.abs(peak.gust - o.bom.top) / top * H < 16;  // the two labels would overprint
   if (peak?.gust != null && !hid) s += `<text class="tick g" x="${Math.max(16, Math.min(W - 16, X(peak.t)))}" y="${Y(peak.gust) - 4}" text-anchor="middle">${spd(peak.gust)}</text>`;
@@ -46,7 +46,7 @@ function paint(el, o) {
   const n = now(), nl = n > x0 && n < x1 ? `<line class="nowline" x1="${X(n)}" x2="${X(n)}" y1="${H0 - 4}" y2="${base}"/>` : '';
   el.classList.add('rib');
   el.innerHTML = `${o.slide ? '<div class="win"></div>' : ''}<svg width="${W}" height="${full}" viewBox="0 0 ${W} ${full}" aria-hidden="true">${s}${nl}</svg>
-    <div class="hrs" role="group" aria-label="Hours. Arrow keys move, Enter opens every model." style="height:${full}px">${rows.filter(r => r.wind != null && X(r.t) >= -1 && X(r.t) <= W + 1).map((r, i) => `<button type="button" data-t="${r.t}" tabindex="${i ? -1 : 0}" style="left:${X(r.t) - cw / 2}px;width:${cw}px" aria-label="${hm(r.t)}, ${spd(r.wind)} ${unit()} from ${point(r.dir)}${r.gust == null ? '' : `, gusts ${spd(r.gust)}`}"></button>`).join('')}</div>
+    <div class="hrs" role="group" aria-label="Half-hours. Arrow keys move, Enter opens every model." style="height:${full}px">${rows.filter(r => r.wind != null && X(r.t) >= -1 && X(r.t) <= W + 1).map((r, i) => `<button type="button" data-t="${r.t}" tabindex="${i ? -1 : 0}" style="left:${X(r.t) - cw / 2}px;width:${cw}px" aria-label="${hm(r.t)}, ${spd(r.wind)} ${unit()} from ${point(r.dir)}${r.gust == null ? '' : `, gusts ${spd(r.gust)}`}"></button>`).join('')}</div>
     ${o.slide ? `<div class="rail"><div class="blk" role="slider" tabindex="0" aria-label="Your time on the water. Arrow keys move it, Shift with arrow keys changes its length." aria-valuemin="${x0}" aria-valuemax="${x1}"><i data-g="a"></i><span></span><i data-g="b"></i></div></div>` : ''}`;
 
   const hrs = $('.hrs', el), btns = $$('button', hrs);

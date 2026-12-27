@@ -95,11 +95,16 @@ def local(t, tz=SYDNEY):
     return datetime.fromtimestamp(t, tz)
 
 
+def overlaps(t, start, end):
+    """Whether a figure for the hour before t (gust, rain chance) belongs to a window. Models step on whole UTC hours, so
+    the first step after the window still covers its end; a half-hour between steps after the end would leak in later weather."""
+    return start < t < end + 3600 if t % 3600 == 0 else start < t <= end
+
+
 def session(rows, start, end):
-    """Summarise one model over [start, end]. rows are hourly dicts sorted by t."""
+    """Summarise one model over [start, end]. rows are half-hourly (or hourly) dicts sorted by t."""
     inside = [r for r in rows if start <= r["t"] <= end and r.get("wind") is not None]
-    # A model gust covers the hour before its timestamp, so take every hour that overlaps the window.
-    gusty = [r["gust"] for r in rows if start < r["t"] < end + 3600 and r.get("gust") is not None]
+    gusty = [r["gust"] for r in rows if overlaps(r["t"], start, end) and r.get("gust") is not None]
     if not inside:
         return None
     winds = [r["wind"] for r in inside]
@@ -111,10 +116,11 @@ def session(rows, start, end):
         out["dir_from"], out["dir_to"], out["dir_width"] = dir_range([r["dir"] for r in dirs])
     if len(dirs) > 1:
         out["net_shift"] = delta(dirs[0]["dir"], dirs[-1]["dir"])
-        steps = [(delta(a["dir"], b["dir"]), b["t"]) for a, b in zip(dirs, dirs[1:]) if b["t"] - a["t"] == 3600]
+        by_t = {r["t"]: r["dir"] for r in dirs}
+        steps = [(delta(by_t[t - 3600], d), t) for t, d in by_t.items() if t - 3600 in by_t]
         if steps:
             out["max_step"], out["max_step_t"] = max(steps, key=lambda s: abs(s[0]))
-    pops = [r["pop"] for r in rows if start < r["t"] < end + 3600 and r.get("pop") is not None]
+    pops = [r["pop"] for r in rows if overlaps(r["t"], start, end) and r.get("pop") is not None]
     out["pop_max"] = max(pops) if pops else None
     ps = [r["pres"] for r in inside if r.get("pres") is not None]
     out["pres_change"] = round(ps[-1] - ps[0], 1) if len(ps) > 1 else None
@@ -139,8 +145,8 @@ def agreement(by_model, start, end):
 
 
 def blend(by_model, least=3, weights=None):
-    """The models averaged hour by hour, each counted by its weight (equal if none), with the wind range.
-    Hours with fewer than `least` models are left out, never filled, and so is any value fewer than `least` supply."""
+    """The models averaged time by time, each counted by its weight (equal if none), with the wind range.
+    Times with fewer than `least` models are left out, never filled, and so is any value fewer than `least` supply."""
     times = {}
     for m, rows in by_model.items():
         for r in rows:
@@ -214,15 +220,17 @@ def moved(old, new, start, end):
 
 
 def afternoons(rows, tz, now, first=12, last=18):
-    """One line per local day from blend() rows, for days whose whole afternoon is covered and not over."""
+    """One line per local day from blend() rows, noon to 6 pm, for days whose whole afternoon is covered and not over."""
     days = {}
     for r in rows:
         d = local(r["t"], tz)
-        if first <= d.hour <= last:
+        if first * 60 <= d.hour * 60 + d.minute <= last * 60:
             days.setdefault(d.strftime("%Y-%m-%d"), []).append(r)
     out = []
     for date, rs in sorted(days.items()):
-        if len(rs) != last - first + 1 or rs[-1]["t"] <= now:
+        a, b = (local(rs[i]["t"], tz) for i in (0, -1))
+        whole = a.hour == first and b.hour * 60 + b.minute >= last * 60 - 30 and all(y["t"] - x["t"] <= 3600 for x, y in zip(rs, rs[1:]))
+        if not whole or rs[-1]["t"] <= now:
             continue
         ds = [r for r in rs if r["dir"] is not None]
         out.append(dict(date=date, t=rs[0]["t"], wind_min=min(r["wind"] for r in rs), wind_max=max(r["wind"] for r in rs),

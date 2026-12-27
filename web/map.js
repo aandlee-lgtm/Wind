@@ -3,7 +3,7 @@ import {shown, pickModel} from './now.js';
 import {windRows, topOf} from './ui.js';
 
 const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet';
-let lib, map, layer, pinning = false, hour = 0, fields = {};
+let lib, map, layer, pinning = false, half = 0, fields = {};
 const layers = {obs: true, model: true, clubs: true};
 export const leaflet = () => lib ||= new Promise((ok, no) => {
   const c = Object.assign(document.createElement('link'), {rel: 'stylesheet', href: LEAFLET + '.css', integrity: 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=', crossOrigin: ''});
@@ -15,10 +15,10 @@ export const leave = () => { map?.remove(); map = null; };
 
 export async function render(v) {
   leave();
-  const base = Math.floor(now() / 3600) * 3600;
+  const base = Math.floor(now() / 1800) * 1800;
   v.className = 'mapv';
   v.innerHTML = `<div class="controls"><div class="bar">${[['obs', 'Measured'], ['model', 'Forecast'], ['clubs', 'Clubs']].map(([k, l]) => `<button type="button" class="chip" data-l="${k}" aria-pressed="${layers[k]}">${l}</button>`).join('')}<button type="button" class="chip" id="pin" aria-pressed="false">${S.pin ? 'Move my pin' : 'Set my pin'}</button></div>
-    <label class="slide">Forecast time <b id="ht"></b><input type="range" id="hr" min="0" max="48" value="${hour}"></label></div><div id="map" role="application" aria-label="Map around ${esc(D.state.club_name)}. The table below holds the same readings."></div>
+    <label class="slide">Forecast time <b id="ht"></b><input type="range" id="hr" min="0" max="96" value="${half}"></label></div><div id="map" role="application" aria-label="Map around ${esc(D.state.club_name)}. The table below holds the same readings."></div>
     <section><div id="mt"></div><p class="dim">Planning context, not a chart. On the map, teal labels are measured and white labels are forecast. Nearby areas can share one 9–28 km model cell, so matching arrows are not local detail.</p>
     <div class="links">${D.state.links.filter(([n]) => /radar|Port Authority|notices|marine forecasts/i.test(n)).map(([n, u]) => `<a href="${esc(u)}" rel="noopener">${esc(n)}</a>`).join('')}</div></section>`;
   const areas = Object.entries(D.state.areas);
@@ -26,8 +26,8 @@ export async function render(v) {
   fields = Object.fromEntries(areas.map(([k], i) => [k, got[i].value]));
   if (!$('#hr')) return;
   const paint = () => {
-    const t = base + hour * 3600, at = k => { const m = pickModel(fields[k] || {}); return m?.rows.find(r => r.t === t); };
-    $('#ht').textContent = `${when(t)}${hour ? '' : ' (this hour)'}`;
+    const t = base + half * 1800, at = k => { const m = pickModel(fields[k] || {}); return m?.rows.find(r => r.t === t); };
+    $('#ht').textContent = `${when(t)}${half ? '' : ' (now)'}`;
     $('#hr').setAttribute('aria-valuetext', when(t));
     const obs = shown().map(s => ({name: esc(s.short), sub: s.latest ? `${isStale(s) ? '<b class="badge show">Stale</b> ' : ''}${deg(s.latest.dir)} at ${when(s.latest.t)}` : '', lo: s.latest?.wind, hi: s.latest?.wind, gust: s.latest?.gust, dir: s.latest?.dir, cls: isStale(s) ? 'old' : ''}));
     const fc = areas.map(([k, a]) => { const r = at(k); return {name: esc(a.name), sub: r ? deg(r.dir) : '', lo: r?.wind, hi: r?.wind, gust: r?.gust, dir: r?.dir, none: 'Unavailable'}; }), max = topOf([...obs, ...fc]);
@@ -40,7 +40,7 @@ export async function render(v) {
     if (layers.clubs) Object.entries(D.state.clubs).forEach(([k, c]) => mark(c.lat, c.lon, esc(c.short), k === S.club ? 'club own' : 'club', `<b>${esc(c.name)}</b><br>${esc(c.place)}, approximate position`));
     if (S.pin) mark(S.pin.lat, S.pin.lon, 'My pin', 'mine', `My planning pin<br>${S.pin.lat.toFixed(3)}, ${S.pin.lon.toFixed(3)}`);
   };
-  $('#hr').oninput = e => { hour = +e.target.value; paint(); };
+  $('#hr').oninput = e => { half = +e.target.value; paint(); };
   paint();
   $$('[data-l]', v).forEach(b => b.onclick = () => { layers[b.dataset.l] = !layers[b.dataset.l]; b.setAttribute('aria-pressed', layers[b.dataset.l]); paint(); });
   try {

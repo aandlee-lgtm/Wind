@@ -118,7 +118,8 @@ class Service:
     def modelled_tide(self, v, now, a, b):
         """Sea level from an ocean model. Approximate, relative to mean sea level, and never called official."""
         m, fetched = self.db.doc("marine:" + v["id"])
-        sea = (m or {}).get("sea") or []
+        curve = (m or {}).get("sea") or []
+        sea = [p for p in curve if p[0] % HOUR == 0]  # turning times come from the model's own hourly steps; half-hours are only drawn
         if not sea or now - fetched > 86400 or sea[-1][0] <= now + HOUR:
             return dict(status="unavailable", reason="No tide data for this club" if m or not v["marine"] else "Tide model not loaded", url=config.TIDE_PAGE)
         ev = calc.extrema(sea)
@@ -127,7 +128,7 @@ class Service:
         after = [h for t, h in sea if t > now]
         step = after[0] - before[-1] if before else 0
         return dict(status="ok", kind="modelled", place="Near the club", url=config.TIDE_PAGE, fetched=fetched, events=[e for e in ev if a <= e["t"] <= b],
-                    curve=[p for p in sea if a <= p[0] <= b], prev=None, next_high=next((e for e in ahead if e["type"] == "high"), None),
+                    curve=[p for p in curve if a <= p[0] <= b], prev=None, next_high=next((e for e in ahead if e["type"] == "high"), None),
                     next_low=next((e for e in ahead if e["type"] == "low"), None), phase=None if abs(step) < 0.03 else "rising" if step > 0 else "falling",
                     measured=None, measured_note="Ocean model, not a gauge")
 
@@ -165,7 +166,7 @@ class Service:
         m, fetched = self.db.doc("marine:" + v["id"])
         if not m or not m["rows"] or now - fetched > config.SCHEDULE["marine"]["stale"]:
             return None
-        return dict(point=m["point"], grid=m["grid"], fetched=fetched, rows=[r for r in m["rows"] if now - HOUR < r["t"] <= now + 12 * HOUR])
+        return dict(point=m["point"], grid=m["grid"], fetched=fetched, rows=[r for r in m["rows"] if now - HOUR // 2 < r["t"] <= now + 12 * HOUR])
 
     def summary(self, v, stations):
         """Short factual lines. A fact is left out when its source is missing or stale."""
@@ -266,7 +267,7 @@ class Service:
         return dict(lat=num(q, "lat", None, -90, 90), lon=num(q, "lon", None, -180, 180)) if q.get("lat") and q.get("lon") else v["areas"][pick(q, "area", v["areas"], v["area"])]
 
     def next_change(self, rows, now):
-        ahead = [r for r in rows if now - HOUR < r["t"] <= now + 12 * HOUR]
+        ahead = [r for r in rows if now - HOUR // 2 < r["t"] <= now + 12 * HOUR]
         if not ahead:
             return None
         base = ahead[0]
@@ -340,7 +341,7 @@ class Service:
         marine, m_t = self.db.doc("marine:" + v["id"])
         waves, official, zone = None, self.official(v) or {}, self.zone_key(v, place, q)
         if place.get("waves") and not q.get("lat") and marine:
-            wr = [r for r in marine["rows"] if start - HOUR < r["t"] < end + HOUR]
+            wr = [r for r in marine["rows"] if start - HOUR // 2 < r["t"] < end + HOUR // 2]
             waves = dict(point=marine["point"], grid=marine["grid"], fetched=m_t, rows=wr, note=v["marine_note"]) if wr else None
         warn = self.warnings(v, now)
         warn["items"] = [w for w in warn["items"] if (w["start"] or 0) < end and (w["end"] or w["expiry"] or end) > start]
@@ -398,7 +399,7 @@ class Service:
         out["warnings"] = warn
         if not plan:
             return out
-        inside = [r["gust"] for r in rows if gun - HOUR < r["t"] < end + HOUR and r.get("gust") is not None]
+        inside = [r["gust"] for r in rows if calc.overlaps(r["t"], gun - HOUR, end) and r.get("gust") is not None]
         out["gust"] = max(inside) if inside else None
         zone = (self.official(v) or {}).get(self.zone_key(v, v["areas"][pick(q, "area", v["areas"], v["area"])], q))
         out["bom"] = self.bom_differs((zone or {}).get("periods") or [], blend, gun, end)

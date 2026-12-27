@@ -25,6 +25,12 @@ BOM's website blocks automated requests and asks scrapers to stop. This app does
 
 BOM's zone and district boundaries come from its public spatial folder (`IDM00001`, `IDM00003`). A state's files are fetched only while someone uses a club there: 14 days after the last visit it stops, and at most 12 places are collected at once.
 
+## On the hour and half past
+
+Forecast rows are half-hourly. All seven models, and the wave, sea-level and current models, step hourly here on UTC, so in Adelaide and Darwin (UTC+9:30, +10:30) the models' own steps fall at half past. The times between come from Open-Meteo's `minutely_15` block, which it fills in from the hourly values outside North America and Central Europe. Checked on 27 December 2026 at Brighton and Sydney: every model with an hourly wind, gust or direction also had one at half past, and the on-the-hour figures matched.
+
+Where the block has no figure, the next hour's is used (`openmeteo.halves`). Rain amount and UV always do this, since they are a total and an average over the hour. Tide turning times and accuracy scores still use only the hourly steps.
+
 ## Not connected
 
 | Wanted | Why not | What would unlock it |

@@ -68,9 +68,9 @@ export const hourPage = t => () => {
   const rows = ranked().map(m => [m, f.models[m].rows.find(r => r.t === t)]).filter(([, r]) => r?.wind != null);
   const lane = (m, r) => ({m, lo: r.wind, hi: r.wind, gust: r.gust, dir: r.dir});
   return {title: `${dow(t)} ${hm(t)}`, sub: b ? `${point(b.dir)} ${deg(b.dir)}, ${kt(b.wind)}${b.gust == null ? '' : `, gusts ${spd(b.gust)}`}. Models say ${spd(b.lo)} to ${spd(b.hi)}.` : '',
-    html: `<div class="bar step"><button type="button" data-go="-1" ${i < 1 ? 'disabled' : ''}>Hour before</button><button type="button" data-go="1" ${i < 0 || i >= ts.length - 1 ? 'disabled' : ''}>Hour after</button></div>
+    html: `<div class="bar step"><button type="button" data-go="-1" ${i < 1 ? 'disabled' : ''}>30 min earlier</button><button type="button" data-go="1" ${i < 0 || i >= ts.length - 1 ? 'disabled' : ''}>30 min later</button></div>
       ${lanes([...(b ? [lane('blend', b)] : []), ...rows.map(([m, r]) => lane(m, r))])}
-      ${b ? `<dl class="key grid">${fact('Rain chance', b.pop == null ? null : `${Math.round(b.pop)}%`, b.rain ? `${b.rain.toFixed(1)} mm` : '')}${fact('Air', b.temp == null ? null : `${b.temp.toFixed(0)}°`)}${fact('Pressure', b.pres?.toFixed(0), 'hPa')}${fact('UV', b.uv?.toFixed(0))}${fact('Visibility', b.vis == null ? null : (b.vis / 1000).toFixed(0), 'km')}</dl>` : ''}`,
+      ${b ? `<dl class="key grid">${fact('Rain chance', b.pop == null ? null : `${Math.round(b.pop)}%`, b.rain ? `${b.rain.toFixed(1)} mm` : '')}${fact('Air', b.temp == null ? null : `${b.temp.toFixed(0)}°`)}${fact('Pressure', b.pres?.toFixed(0), 'hPa')}${fact('UV', b.uv?.toFixed(0))}${fact('Visibility', b.vis == null ? null : (b.vis / 1000).toFixed(0), 'km')}</dl>` : ''}${t % 3600 ? '<p class="dim">Between the models\' hourly steps. Most figures are Open-Meteo\'s estimate for this time; rain amount and UV are the next hour\'s.</p>' : ''}`,
     after: d => $$('[data-go]', d).forEach(x => x.onclick = () => { const n = +x.dataset.go; swap(hourPage(ts[i + n])); $(`[data-go="${n}"]:not(:disabled)`, d)?.focus(); })};
 };
 
