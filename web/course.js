@@ -3,6 +3,7 @@
 import {S, D, save, $, $$, esc, deg, delta, km, arrow, spd, unit, point, hm} from './core.js';
 import {leaflet} from './map.js';
 import {press, sheet, closeSheet} from './look.js';
+import {twoTone} from './twotone.js';
 import {readPos, showPos} from './position.js';
 
 const RAD = Math.PI / 180, NM = 1.852;
@@ -74,7 +75,7 @@ export function steady(fn) {
   if (hold && hold.isConnected) scrollBy(0, hold.getBoundingClientRect().top - y);
 }
 
-let cmap = null, group = null, breeze = null, repaint = null, raceOpen = false, laying = false;
+let cmap = null, group = null, base = null, breeze = null, repaint = null, raceOpen = false, laying = false;
 export const leave = () => { cmap?.remove(); cmap = group = repaint = null; laying = false; };
 // The forecast wind at the start, drawn in the corner of the map. Null when there is none.
 export function setWind(w) { breeze = w; repaint?.(); }
@@ -138,7 +139,8 @@ export function editor(el, changed) {
     $('#mu', el).disabled = !m.seq.length; c.disabled = !m.pts.length;
     if (kind !== 'map') return;
     c.textContent = m.seq.length || !m.pts.length ? 'New course' : 'Remove all';
-    $('#ml', el).innerHTML = m.pts.map((_, i) => `<button type="button" class="chip" data-mk="${i}">${label(m, i) && m.pts[i][2] ? `<b>${label(m, i)}</b> ` : ''}${esc(title(m, i))}</button>`).join('') + '<button type="button" class="chip" id="mp">Add by position</button><button type="button" class="chip" id="mz">Back to club</button>';
+    $('#ml', el).innerHTML = m.pts.map((_, i) => `<button type="button" class="chip" data-mk="${i}">${label(m, i) && m.pts[i][2] ? `<b>${label(m, i)}</b> ` : ''}${esc(title(m, i))}</button>`).join('') + '<button type="button" class="chip" id="mp">Add by position</button><button type="button" class="chip" id="mz">Back to club</button>' + `<button type="button" class="chip" id="mt0" aria-pressed="${!!S.detail}">Streets and buoys</button>`;
+    $('#mt0', el).onclick = e => { save({detail: !S.detail}); e.currentTarget.setAttribute('aria-pressed', !!S.detail); if (cmap) drawBase(); };
     $$('[data-mk]', el).forEach(b => b.onclick = () => sheet(markPage(+b.dataset.mk)));
     $('#mp', el).onclick = () => sheet(markPage(null));
     $('#mz', el).onclick = () => { if (cmap) home(); };
@@ -184,6 +186,13 @@ export function editor(el, changed) {
     drawTrace();
     return;
   }
+  function drawBase() {
+    const L = window.L, url = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', o = {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'};
+    base.clearLayers();
+    if (!S.detail) { twoTone(L, url, o).addTo(base); return; }
+    L.tileLayer(url, o).addTo(base);
+    L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {maxZoom: 18, attribution: 'Sea marks © <a href="https://www.openseamap.org/">OpenSeaMap</a>'}).addTo(base);
+  }
   function drawMap() {
     const w = $('#cw', el);
     w.hidden = !breeze;
@@ -217,8 +226,7 @@ export function editor(el, changed) {
     cmap = L.map(box, {maxZoom: 17, minZoom: 8});
     cmap.attributionControl.setPrefix(false);
     if (pts.length > 1) cmap.fitBounds(pts.map(p => p.slice(0, 2)), {padding: [45, 45], maxZoom: 16}); else home();
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(cmap);
-    L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {maxZoom: 18, attribution: 'Sea marks © <a href="https://www.openseamap.org/">OpenSeaMap</a>'}).addTo(cmap);
+    base = L.layerGroup().addTo(cmap); drawBase();
     L.marker([club.lat, club.lon], {interactive: false, keyboard: false, icon: L.divIcon({className: 'mk club own', html: esc(club.short), iconSize: [64, 30], iconAnchor: [32, 15]})}).addTo(cmap);
     L.control.scale({imperial: false, position: 'topleft'}).addTo(cmap);
     group = L.layerGroup().addTo(cmap);
