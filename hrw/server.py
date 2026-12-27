@@ -12,7 +12,7 @@ from . import config
 from .service import BadRequest
 
 CSP = ("default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; "
-       "img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://unpkg.com https://tile.openstreetmap.org; "
+       "img-src 'self' data: https://tile.openstreetmap.org https://tiles.openseamap.org; connect-src 'self' https://unpkg.com https://tile.openstreetmap.org; "
        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 TYPES = {".webmanifest": "application/manifest+json", ".js": "text/javascript", ".svg": "image/svg+xml"}
 GETS = ("clubs", "state", "series", "forecast", "session", "strategy", "briefing", "history", "similar")

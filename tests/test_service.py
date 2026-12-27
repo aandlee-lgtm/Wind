@@ -231,6 +231,11 @@ class Polling(Base):
 
 
 class Clubs(Base):
+    def test_every_club_map_opens_near_the_club(self):
+        for cid, c in config.CLUBS.items():
+            self.assertLess(calc.km(c, dict(lat=c["water"][0], lon=c["water"][1])), 1.5, cid)
+        self.assertLess(config.CLUBS["brighton-and-seacliff-yacht-club"]["water"][1], 138.51)  # the gulf is to the west
+
     def test_every_club_is_complete(self):
         for cid in config.CLUBS:
             v = config.venue(config.venue_id(cid))

@@ -4,7 +4,7 @@ import {chart, legend} from './charts.js';
 import {icon, from, BIG, tile} from './ui.js';
 import {dayStrip, bindDays, checkDay} from './forecast.js';
 import {press, sheet, ranked} from './look.js';
-import {course, legs, gun, lineTrue, brg, describe, editor, settle, steady, leave as drop} from './course.js';
+import {course, legs, gun, lineTrue, brg, describe, editor, settle, steady, setWind, leave as drop} from './course.js';
 
 let seq = 0, last = null, lastKey = '', painted = 0, sel = 0;
 export const leave = () => { seq++; drop(); };
@@ -19,16 +19,21 @@ const params = () => {
   return l && {...where(), date: S.plan.date, gun: gun(), boat: S.boat || 'dinghy', mins: c.mins, line: lineTrue()?.toFixed(1), line_m: c.line_m, rel: l.rel ? 1 : null, legs: l.legs.map(([b, d]) => `${b.toFixed(1)}:${d.toFixed(3)}`).join()};
 };
 
+const name = () => { const h = $('#sc h2'); if (h) h.textContent = course().kind === 'map' ? `Course map, ${D.state.club_short}` : legs() ? 'Change the course or race' : 'Enter your race course'; };
+// Before there is a course, one plain beat gives the forecast wind at the start, to lay marks against.
+const breeze = s => setWind(s?.plan ? {wind: s.plan.wind, dir: s.plan.dir, t: s.gun} : null);
+
 export function render(v) {
   checkDay(); drop();
   v.className = 'strat';
-  const set = !!legs();
-  v.innerHTML = `<div class="top">${dayStrip()}</div><div id="so"></div><section id="sc"><details class="fold" ${set ? '' : 'open'}><summary><h2>${set ? 'Change the course or race' : 'Enter your race course'}</h2></summary><div id="ed"></div></details></section><div id="st"></div>`;
+  const set = !!legs(), shown = !set || course().kind === 'map';
+  v.innerHTML = `<div class="top">${dayStrip()}</div><div id="so"></div><section id="sc"><details class="fold" ${shown ? 'open' : ''}><summary><h2></h2></summary><div id="ed"></div></details></section><div id="st"></div>`;
   bindDays(v, load);
   const fold = $('#sc details');
+  name();
   editor($('#ed'), () => { sel = 0; load(); });
   fold.ontoggle = settle;
-  $('#sc').addEventListener('click', e => { if (e.target.id === 'cd1') { fold.open = false; scrollTo(0, 0); $('#view').focus({preventScroll: true}); } });
+  $('#sc').addEventListener('click', e => { if (e.target.id === 'cd1') { fold.open = course().kind === 'map'; scrollTo(0, 0); $('#view').focus({preventScroll: true}); } });
   load();
 }
 export const refresh = v => { if (now() - painted > 280 && !$(':focus-visible', v) && !$('#sheet').open) load(); };
@@ -37,16 +42,21 @@ const put = html => steady(() => { $('#so').classList.remove('busy'); $('#so').i
 async function load() {
   const me = ++seq, q = params(), box = $('#so');
   if (!box) return;
-  if (!q) { put(''); $('#st').innerHTML = course().kind ? '' : intro; return; }
+  name();
+  if (!q) {
+    put(''); $('#st').innerHTML = intro;
+    try { const s = await api('strategy', {...where(), date: S.plan.date, gun: gun(), rel: 1, legs: '0:0.5'}); if (me === seq) breeze(s); } catch { if (me === seq) breeze(null); }
+    return;
+  }
   const key = JSON.stringify([S.club, q]);
-  if (last && key === lastKey) paint(last);
+  if (last && key === lastKey) { paint(last); breeze(last); }
   else if (last && box.innerHTML) box.classList.add('busy');
   else put('<section><p class="empty">Working out your race…</p></section>');
   try {
     const s = await api('strategy', q);
     if (me !== seq || !$('#so')) return;
-    last = s; lastKey = key; painted = now(); paint(s);
-  } catch (e) { if (me === seq && $('#so')) { $('#st').innerHTML = ''; put(`<section><p class="empty">${e.status === 400 ? `Check the course: ${esc(e.message)}.` : 'The strategy could not be loaded. Check the connection and try Refresh.'}</p></section>`); } }
+    last = s; lastKey = key; painted = now(); paint(s); breeze(s);
+  } catch (e) { if (me === seq && $('#so')) { breeze(null); $('#st').innerHTML = ''; put(`<section><p class="empty">${e.status === 400 ? `Check the course: ${esc(e.message)}.` : 'The strategy could not be loaded. Check the connection and try Refresh.'}</p></section>`); } }
 }
 const intro = `<section><h2>What you get</h2><p>The end of the line nearer the wind, the side of each beat the forecast shift favours, your longer tack, what the current does to the laylines, and what to check before the start.</p><p class="dim">It only gives a side when the forecast supports one. Often it will not, and it says so.</p></section>`;
 
@@ -143,7 +153,7 @@ function tiles(s) {
   const l = p.line, sq = `On the forecast wind a square line has the pin at <b>${brg(p.square)}</b> from the committee boat. If the pin bears less than that, the boat end is nearer the wind. If it bears more, the pin end is.`;
   const push = p.current && Math.abs(p.current.upwind) >= 0.15 ? `<p>Current of about ${Math.abs(p.current.upwind).toFixed(1)} kt ${p.current.upwind > 0 ? '<b>pushes you over the line</b>. Hold back and watch for an early start.' : '<b>pushes you back from the line</b>. Stay close to it.'}</p>` : '';
   add('start', 'Start line', !l ? 'Not entered' : l.status === 'odd' ? 'Check bearing' : {even: 'Even', boat: 'Boat end', pin: 'Pin end'}[l.end], !l ? `square: pin at ${brg(p.square)}` : l.status === 'odd' ? 'far from square' : l.end === 'even' ? 'square to the wind' : `${Math.abs(l.bias)}° nearer the wind`, icon('target'), !!l && Math.abs(l.bias) >= BIG.turn, 'Start line',
-    `<p>${startPlan(p)}</p>${l?.status === 'odd' ? '<p>The bearing you entered is ${Math.abs(l.bias)}° from square to the forecast wind, more than a race committee would set. Either the bearing or the forecast is wrong. Take it from the committee boat to the pin, with the committee boat on the right looking upwind.</p>' : l?.gain_m ? `<p>The ${l.end} end is about <b>${l.gain_m} m</b> further upwind on your ${course().line_m} m line.</p>` : ''}${push}<p>${sq}</p><p class="dim">Lines get moved and the wind shifts: take the bearing again in the last few minutes.</p>`);
+    `<p>${startPlan(p)}</p>${l?.status === 'odd' ? `<p>The bearing you entered is ${Math.abs(l.bias)}° from square to the forecast wind, more than a race committee would set. Either the bearing or the forecast is wrong. Take it from the committee boat to the pin, with the committee boat on the right looking upwind.</p>` : l?.gain_m ? `<p>The ${l.end} end is about <b>${l.gain_m} m</b> further upwind on your ${course().line_m} m line.</p>` : ''}${push}<p>${sq}</p><p class="dim">Lines get moved and the wind shifts: take the bearing again in the last few minutes.</p>`);
   if (first.starboard != null && first.kind === 'beat') { const port = 1 - first.starboard, big = Math.max(port, first.starboard); add('tacks', 'First beat', big < 0.58 ? 'Even tacks' : `${Math.round(big * 100)}% ${first.starboard > port ? 'starboard' : 'port'}`, big < 0.58 ? 'half on each' : 'the longer tack', '', false, 'Tacks on the first beat', `${tackText(first)}<p>On the forecast wind, starboard tack heads about <b>${brg(first.dir0 - s.tack)}</b> and port tack about <b>${brg(first.dir0 + s.tack)}</b>.</p><p class="dim">Assumes you tack through ${s.tack * 2}°. Write your own numbers down before the start: they tell you when you are lifted or headed.</p>`); }
   const seen = [p.wind, ...p.legs.map(x => x.wind1)], d = end.wind1 - p.wind;
   add('wind', 'Wind to the finish', d >= 2 ? 'Building' : d <= -2 ? 'Easing' : 'Steady', `${spd(Math.min(...seen))} to ${spd(Math.max(...seen))} ${unit()}${s.gust == null ? '' : `, gusts ${spd(s.gust)}`}`, icon(d >= 2 ? 'up' : d <= -2 ? 'down' : 'level'), false, 'Wind through the race', `<p>${d >= 2 ? `Builds from ${spd(p.wind)} to <b>${kt(end.wind1)}</b>. Set up so you can depower later.` : d <= -2 ? `Eases from ${spd(p.wind)} to <b>${kt(end.wind1)}</b>. Set up so you can add power later.` : `Stays near <b>${kt((p.wind + end.wind1) / 2)}</b>.`}</p><p>Forecast gusts over these hours reach ${s.gust == null ? 'an unknown strength' : `<b>${kt(s.gust)}</b>`}.</p><p><a href="#forecast">Full forecast</a></p>`);
@@ -171,7 +181,6 @@ const paint = s => steady(() => fill(s));
 function fill(s) {
   const box = $('#so'), rest = $('#st'), p = s.plan, w = s.warnings;
   box.classList.remove('busy');
-  $('#sc h2').textContent = 'Change the course or race';
   const flags = [w.status !== 'ok' ? '<p class="flag grey">Warning feed unavailable. Check BOM before launching.</p>' : w.items.map(q => `<p class="flag red">Warning: ${esc(q.title)}, ${esc(q.areas.join(', ') || 'see official text')}</p>`).join('')], amber = t => flags.push(`<p class="flag amber"><span>${t}</span></p>`);
   if (!p?.legs.length) { box.innerHTML = `<section>${flags.join('')}<p class="empty">${p ? 'The forecast ends, or the wind is too light, before your first leg is done.' : 'No forecast covers this start time.'} Pick another day or time.</p></section>`; rest.innerHTML = ''; return; }
   sel = Math.min(sel, p.legs.length - 1);

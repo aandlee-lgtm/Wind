@@ -46,6 +46,7 @@ Version 0.1.0, checked 26 December 2026 on macOS with Python 3.9.6. **Working on
 
 - Strategy judges only the steady shift in an hourly forecast, with one wind for the whole course. It knows nothing of gusts, wind lines, shore bends or other boats, and has not been compared with real races.
 - Its boat speeds are rough guesses, not measured polars. Current near the shore is weak evidence.
+- Marks on the course map are kept in the browser on that device, for each club. They are not shared between devices. The map is not a chart: it shows no depths or hazards.
 - A course picture is traced by hand. The app does not read it by itself.
 - Model accuracy is measured at BOM stations, not on the course. Past a few kilometres it says little, and the models then count almost equally.
 - Outside Sydney the nearest station can be far from the course, and tide times from the ocean model have not been compared with official tables.

@@ -149,7 +149,7 @@ class Service:
         cid = q.get("club") or config.DEFAULT_CLUB
         area = pick(q, "area", v["areas"], v["area"])
         me = config.CLUBS[cid]
-        near = {k: dict(name=c["name"], place=c["place"], lat=c["lat"], lon=c["lon"], short=config.short(k)) for k, c in config.CLUBS.items()
+        near = {k: dict(name=c["name"], place=c["place"], lat=c["lat"], lon=c["lon"], water=c.get("water") or [c["lat"], c["lon"]], short=config.short(k)) for k, c in config.CLUBS.items()
                 if k == cid or v["box"]["lat"][0] <= c["lat"] <= v["box"]["lat"][1] and v["box"]["lon"][0] <= c["lon"] <= v["box"]["lon"][1] and k in (cid, "RSYS", "CYCA")}
         stations = [self.station(v, s, now) for s in v["stations"]]
         sun, _ = self.db.doc("sun:" + v["id"])

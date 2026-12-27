@@ -11,6 +11,8 @@ Checked from a Sydney connection on 26 December 2026.
 | Open-Meteo | ECMWF IFS, NOAA GFS, DWD ICON, UK Met Office | Modelled, hourly | HTTPS JSON | Runs every 6 h, polled every 30 min | kt, UTC | CC BY 4.0; free tier non-commercial | Live | Last forecast, marked stale after 2 h |
 | Open-Meteo Marine | Wave and swell; outside Sydney, sea level for approximate tide times and ocean current (Météo-France SMOC, 8 km cells, direction it flows towards) | Modelled, never labelled official. Heights are from mean sea level, not chart datum | HTTPS JSON | Polled hourly | m, s, kt, UTC | As above | Live | Hidden |
 | Transport for NSW tide tables | Fort Denison highs and lows | Predicted | Owner downloads the PDF | Yearly | m above Fort Denison gauge zero, about LAT; Sydney time | Reproduction needs written permission | Imported to Jun 2027 | Link to tables |
+| OpenSeaMap | Buoys and lights drawn over the course map | | Tiles | | | Data ODbL | Live | Base map without them. Coverage is thin at many clubs |
+| Open-Meteo elevation | Which side of each club the water is on, looked up once by `tools/add_water.py` | | HTTPS JSON | Not used while running | WGS84 | Copernicus DEM, CC BY 4.0 | Stored | Map opens on the club |
 | OpenStreetMap | Base map, club names and positions | | Tiles | | | ODbL, tile usage policy | Live | Table of readings |
 
 ## Before you make this public

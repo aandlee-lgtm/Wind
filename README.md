@@ -2,7 +2,7 @@
 
 What to expect on the water: a wind forecast that compares every model, with live readings and tide, for sailing from 230 Australian clubs. Tap the club button and type a name, suburb or initials: the stations, BOM forecast, warnings, models, tide and clock all follow. Independent: no club endorses it.
 
-Sydney Harbour is set up by hand with four sailing areas and official tide predictions. Other clubs use the nearest BOM stations, BOM's zones for those waters, and an ocean-model tide marked as approximate. The list is built by `tools/build_clubs.py`; add a missing club to OpenStreetMap or to `KEEP` in that file.
+Sydney Harbour is set up by hand with four sailing areas and official tide predictions. Other clubs use the nearest BOM stations, BOM's zones for those waters, and an ocean-model tide marked as approximate. The list is built by `tools/build_clubs.py`, then `tools/add_water.py` finds which way the water lies; add a missing club to OpenStreetMap or to `KEEP` in that file.
 
 **Planning aid only.** It is not a navigation instrument or a safety clearance. Check official warnings, marine notices and race instructions.
 
@@ -31,7 +31,7 @@ Restart the app. The importer refuses a table with missing days or highs and low
 | View | Answers |
 |---|---|
 | Forecast | Opens first. The day in one picture: wind, gusts, direction, tide and your time on the water, which you slide to change. Tiles answer one question each, marked when worth a second look, and open the detail |
-| Strategy | Asks for your course: a standard shape, marks tapped on the map, or a picture you trace. Then the end of the line nearer the wind, the side of each beat the forecast shift favours and how many models agree, your longer tack, current, and what to check before the start |
+| Strategy | Opens on a map of the water off your club. Tap your marks onto it, name them, or type their positions; the club keeps them for the next course. A standard shape or a traced picture also works. Then the end of the line nearer the wind, the side of each beat the forecast shift favours and how many models agree, your longer tack, current, and what to check before the start |
 | Models | Every value from every model, hour by hour: wind, gust, direction, rain, temperature, pressure, UV and visibility, with the weighted blend, the range, and each model's accuracy at nearby stations. Deeper colour is stronger wind |
 | Live | The wind now on a dial and strength gauge, against the forecast and the last hour; whether it is building, easing or turning; every station compared; tide and weather |
 | Map | Measured and forecast wind in place, a time slider, your own pin |
